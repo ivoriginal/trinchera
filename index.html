@@ -247,6 +247,7 @@ addEventListener('mousemove',e=>{mouse.x=e.clientX/innerWidth*2-1; mouse.y=-(e.c
 addEventListener('mousedown',e=>{ac(); kbUsed=true; if(e.button===0){mouse.down=true;mouse.clickEdge=true;} if(e.button===2){mouse.rdown=true; try{renderer.domElement.requestPointerLock&&renderer.domElement.requestPointerLock();}catch(err){}}});
 addEventListener('mouseup',e=>{if(e.button===0)mouse.down=false; if(e.button===2){mouse.rdown=false; try{if(document.pointerLockElement)document.exitPointerLock();}catch(err){}}});
 addEventListener('contextmenu',e=>e.preventDefault());
+mouse.wheel=0; addEventListener('wheel',e=>{mouse.wheel+=e.deltaY; kbUsed=true;},{passive:true});
 addEventListener('pointerdown',()=>ac());
 const prevB=new Array(17).fill(false);
 function readInput(){
@@ -268,9 +269,10 @@ function readInput(){
   const kax=(k('ArrowRight')?1:0)-(k('ArrowLeft')?1:0),kay=(k('ArrowDown')?1:0)-(k('ArrowUp')?1:0); if(kax||kay){i.ax=kax;i.ay=kay;mouse.moved=false;}
   if(mouse.moved&&!(i.ax||i.ay))i.mouseAim=true;
   i.fire=i.fire||mouse.down||k('Space'); i.fireEdge=i.fireEdge||mouse.clickEdge||ke('Space');
-  i.reload=i.reload||ke('KeyR'); i.melee=i.melee||ke('KeyF'); i.l1=i.l1||k('ShiftLeft')||k('ShiftRight'); i.shoulder=i.shoulder||mouse.rdown;
+  i.reload=i.reload||ke('KeyR'); i.melee=i.melee||ke('KeyF'); i.l1=i.l1||k('KeyC'); i.kSprint=k('ShiftLeft')||k('ShiftRight'); i.shoulder=i.shoulder||mouse.rdown;
+  if(Math.abs(mouse.wheel)>=40){i.wpn=mouse.wheel>0?1:-1; mouse.wheel=0;}   // ruleta: arma siguiente/anterior
   i.gren=i.gren||ke('KeyG'); if(ke('KeyE'))i.wpn=1; if(ke('KeyQ'))i.wpn=-1; i.start=i.start||ke('Enter')||mouse.clickEdge;
-  i.roll=i.roll||ke('KeyC'); i.sprint=i.sprint||ke('KeyV'); if(ke('Digit1'))i.wsel=0; if(ke('Digit2'))i.wsel=1; if(ke('Digit3'))i.wsel=2; i.pause=i.pause||ke('Escape')||ke('KeyP'); i.restart=i.restart||ke('KeyT');
+  i.sprint=i.sprint||ke('KeyV'); if(ke('Digit1'))i.wsel=0; if(ke('Digit2'))i.wsel=1; if(ke('Digit3'))i.wsel=2; i.pause=i.pause||ke('Escape')||ke('KeyP'); i.restart=i.restart||ke('KeyT');
   for(const c in kEdge)delete kEdge[c]; mouse.clickEdge=false;
   i.mdx=mouse.dx; i.mdy=mouse.dy; mouse.dx=mouse.dy=0;
   return i;
@@ -369,6 +371,9 @@ function updatePlayer(dt){
   if(P.cover){const c=P.cover,dn=mvx*c.nx+mvz*c.nz; mvx-=dn*c.nx; mvz-=dn*c.nz;}
   P.moving=mag>.25;
   if(i.sprint)P.sprint=P.sprint?false:(!P.exh&&P.stam>15);
+  if(i.kSprint&&!P.exh&&P.stam>15)P.sprint=true;   // teclado: Shift mantenido = sprint (las condiciones de abajo lo cortan si no te mueves, apuntas, etc.)
+  if(!i.kSprint&&P.kSprintP)P.sprint=false;
+  P.kSprintP=i.kSprint;
   if(!P.moving||P.sh||P.cover||P.base!=='stand'||(i.l1&&P.l1T>.25)||P.rollT>0||P.slideT>0)P.sprint=false;
   if(P.sprint){P.stam-=30*dt;P.stamD=.9;if(P.stam<=0){P.stam=0;P.sprint=false;P.exh=true;say('SIN ALIENTO',1);}}
   else{P.stamD-=dt;if(P.stamD<=0)P.stam=Math.min(100,P.stam+22*dt);if(P.exh&&P.stam>30)P.exh=false;}
@@ -673,14 +678,14 @@ function updateHud(dt){
   setT('stance',P.vault?'SALTO':P.slideT>0?'DERRAPE':P.sprint?'SPRINT':P.rollT>0?'VOLTERETA':P.cover?(P.lean>.3?'ASOMADO':'EN COBERTURA'):P.auto?(P.exposeT>0?'ASOMADO':'EN COBERTURA'):P.sh?'AL HOMBRO':P.stance==='prone'?'REPTANDO':P.stance==='crouch'?'AGACHADO':'DE PIE');
   setT('foe','ENEMIGOS '+(ENEMY_DEFS.length-stats.kills)); setT('obj','META '+Math.max(0,Math.round(106-P.x))+' m');
   $('xh').style.display=(P.sh&&state==='play')?'block':'none';
-  const gw=$('gw'); if(P.gThreat&&state==='play'&&P.rollT<=0){const kk=inp.pad?'R1':'SHIFT'; gw.style.display='block'; setT('gw',P.gRem<.7?'¡'+kk+' YA!':'⚠ GRANADA · sal del círculo o '+kk+' (voltereta)'); gw.style.fontSize=P.gRem<.7?'30px':'18px';} else gw.style.display='none';
+  const gw=$('gw'); if(P.gThreat&&state==='play'&&P.rollT<=0){const kk=inp.pad?'R1':'C'; gw.style.display='block'; setT('gw',P.gRem<.7?'¡'+kk+' YA!':'⚠ GRANADA · sal del círculo o '+kk+' (voltereta)'); gw.style.fontSize=P.gRem<.7?'30px':'18px';} else gw.style.display='none';
   $('pad').style.display=(!inp.pad&&!kbUsed)?'block':'none';
   if(msgT>0){msgT-=dt; if(msgT<=0)$('msg').textContent='';}
   hurtFl=Math.max(0,hurtFl-dt*2.2); $('hurt').style.opacity=hurtFl;
 }
 
 /* ============ BUCLE ============ */
-const CONTROLS='STICK IZQ mover · STICK DER apuntar (en hombro: ↑↓ vertical, cabeza)\nR2 disparar · L2 hombro / cobertura (cámara al hombro der.; pasa sola al izq. si un muro tapa · L3 en hombro: cambiarlo a mano)\nR1 toque: voltereta (andando) · agacharse (quieto) · SALTAR (junto a trinchera baja)\nR1 mantener: agachado / reptar\nL3 sprint (toggle, con aliento) · R1 con sprint: DERRAPE\nL1 o □ recargar · R3 o ✕ cuerpo a cuerpo · ○ granada\n△ cambia arma · cruceta ↑ fusil  → escopeta  ← pistola\nStart: pausa\n\nEn cobertura, disparar te asoma: solo entonces te dañan.\nTeclado: WASD · ratón · clic dcho = L2 · C voltereta · Shift=R1 · V sprint\nR recargar · F melee · G granada · 1/2/3 arma · Esc pausa · T reiniciar';
+const CONTROLS='STICK IZQ mover · STICK DER apuntar (en hombro: ↑↓ vertical, cabeza)\nR2 disparar · L2 hombro / cobertura (cámara al hombro der.; pasa sola al izq. si un muro tapa · L3 en hombro: cambiarlo a mano)\nR1 toque: voltereta (andando) · agacharse (quieto) · SALTAR (junto a trinchera baja)\nR1 mantener: agachado / reptar\nL3 sprint (toggle, con aliento) · R1 con sprint: DERRAPE\nL1 o □ recargar · R3 o ✕ cuerpo a cuerpo · ○ granada\n△ cambia arma · cruceta ↑ fusil  → escopeta  ← pistola\nStart: pausa\n\nEn cobertura, disparar te asoma: solo entonces te dañan.\nTeclado: WASD · ratón · clic dcho = L2 (el ratón mueve la mira) · Shift sprint (mantener, o V) · C = R1\nR recargar · F melee · G granada · ruleta o 1/2/3 arma · Esc pausa · T reiniciar';
 function titleScreen(){showCenter('<h1>TRINCHERA</h1><pre>'+CONTROLS+'</pre><div class="go">Pulsa ✕ (o A) para empezar</div>');}
 function pauseScreen(){showCenter('<h1>PAUSA</h1><pre>'+CONTROLS+'</pre><div class="go">Start / ✕: continuar · □ (o T): reiniciar nivel</div>');}
 let last=performance.now();
