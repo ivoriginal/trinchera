@@ -190,6 +190,13 @@ const flashM=new THREE.Mesh(new THREE.BoxGeometry(.3,.3,.4),basic(0xffe680)); fl
 const laser=new THREE.Mesh(new THREE.BoxGeometry(.035,.035,1),basic(0xff2a2a,{transparent:true,opacity:.75})); laser.visible=false; scene.add(laser);
 const dot=new THREE.Mesh(new THREE.BoxGeometry(.18,.18,.18),basic(0xff6a6a)); dot.visible=false; scene.add(dot);
 const eyeGeo=new THREE.BoxGeometry(.3,.07,.05);
+// arco de la granada (puntos amarillos como en Killzone) + círculo del radio de explosión
+const gArc=[]; for(let k=0;k<16;k++){const m=new THREE.Mesh(new THREE.BoxGeometry(.15,.15,.15),basic(0xffd040)); m.visible=false; scene.add(m); gArc.push(m);}
+const gRing=new THREE.Mesh(new THREE.RingGeometry(.93,1,32),basic(0xffd040,{transparent:true,opacity:.8,side:THREE.DoubleSide})); gRing.rotation.x=-Math.PI/2; gRing.visible=false; scene.add(gRing);
+function showArc(on,sx,sz,tx,tz){
+  for(let k=0;k<gArc.length;k++){const m=gArc[k]; m.visible=on; if(on){const u=(k+1)/gArc.length; m.position.set(sx+(tx-sx)*u,.4+2.6*Math.sin(Math.PI*u),sz+(tz-sz)*u);}}
+  gRing.visible=on; if(on){gRing.position.set(tx,.07,tz); gRing.scale.setScalar(3.4);}
+}
 
 function makeEnemy(t,x,z){
   let m,ch=null;
@@ -317,7 +324,8 @@ let beepT=0,heartT=0,stepAcc=0,lastZone='iso';
 /* ============ ENTRADA: mando (Gamepad API) + teclado/ratón de respaldo ============ */
 const keys={},kEdge={}; const mouse={x:0,y:0,moved:false,down:false,rdown:false,clickEdge:false,dx:0,dy:0};
 addEventListener('keydown',e=>{if(!keys[e.code])kEdge[e.code]=true; keys[e.code]=true; kbUsed=true; ac(); if(/^(Space|Arrow)/.test(e.code))e.preventDefault();});
-addEventListener('keyup',e=>{keys[e.code]=false;});
+const kUp={};
+addEventListener('keyup',e=>{keys[e.code]=false; kUp[e.code]=true;});
 addEventListener('mousemove',e=>{mouse.x=e.clientX/innerWidth*2-1; mouse.y=-(e.clientY/innerHeight*2-1); mouse.moved=true; kbUsed=true; mouse.dx+=e.movementX||0; mouse.dy+=e.movementY||0;});
 // clic dcho (L2): el ratón captura el puntero y mueve la mira (giro y altura) sin límite de pantalla
 addEventListener('mousedown',e=>{ac(); kbUsed=true; if(e.button===0){mouse.down=true;mouse.clickEdge=true;} if(e.button===2){mouse.rdown=true; try{renderer.domElement.requestPointerLock&&renderer.domElement.requestPointerLock();}catch(err){}}});
@@ -327,7 +335,7 @@ mouse.wheel=0; addEventListener('wheel',e=>{mouse.wheel+=e.deltaY; kbUsed=true;}
 addEventListener('pointerdown',()=>ac());
 const prevB=new Array(17).fill(false);
 function readInput(){
-  const i={sprint:false,roll:false,wsel:-1,pause:false,restart:false,mx:0,my:0,ax:0,ay:0,fire:false,fireEdge:false,reload:false,melee:false,l1:false,shoulder:false,gren:false,wpn:0,start:false,mouseAim:false,pad:false};
+  const i={sprint:false,roll:false,wsel:-1,pause:false,restart:false,mx:0,my:0,ax:0,ay:0,fire:false,fireEdge:false,reload:false,melee:false,l1:false,shoulder:false,gren:false,grenHeld:false,grenRel:false,wpn:0,start:false,mouseAim:false,pad:false};
   const pads=navigator.getGamepads?navigator.getGamepads():[]; let gp=null;
   for(const g of pads){if(g&&g.connected){gp=g;break;}}
   if(gp){
@@ -336,7 +344,7 @@ function readInput(){
     [i.mx,i.my]=dz(gp.axes[0]||0,gp.axes[1]||0); [i.ax,i.ay]=dz(gp.axes[2]||0,gp.axes[3]||0);
     const cur=[]; for(let n=0;n<17;n++){const x=gp.buttons[n]; cur[n]=!!x&&(x.pressed||x.value>.5);}
     const edge=n=>cur[n]&&!prevB[n];
-    i.fire=cur[7]; i.fireEdge=edge(7); i.reload=edge(4)||edge(2); i.sprint=edge(10); i.melee=edge(11)||edge(0); i.l1=cur[5]; i.shoulder=cur[6]; i.gren=edge(1);
+    i.fire=cur[7]; i.fireEdge=edge(7); i.reload=edge(4)||edge(2); i.sprint=edge(10); i.melee=edge(11)||edge(0); i.l1=cur[5]; i.shoulder=cur[6]; i.grenHeld=cur[1]; i.grenRel=!cur[1]&&prevB[1];
     i.wpn=edge(3)?1:0; i.wsel=edge(12)?0:edge(15)?1:edge(14)?2:-1; i.start=edge(0)||edge(9); i.pause=edge(9); i.restart=edge(2);
     for(let n=0;n<17;n++)prevB[n]=cur[n];
   }
@@ -348,10 +356,10 @@ function readInput(){
   i.roll=i.roll||ke('Space');   // Espacio = dash (voltereta con invulnerabilidad), incluso quieto
   i.reload=i.reload||ke('KeyR'); i.melee=i.melee||ke('KeyF'); i.l1=i.l1||k('KeyC'); i.kSprint=k('ShiftLeft')||k('ShiftRight'); i.shoulder=i.shoulder||mouse.rdown;
   if(Math.abs(mouse.wheel)>=40){i.wpn=mouse.wheel>0?1:-1; mouse.wheel=0;}   // ruleta: arma siguiente/anterior
-  i.gren=i.gren||ke('KeyG'); if(ke('KeyE'))i.wpn=1; if(ke('KeyQ'))i.wpn=-1; i.start=i.start||ke('Enter')||mouse.clickEdge;
+  i.grenHeld=i.grenHeld||k('KeyG'); i.grenRel=i.grenRel||!!kUp.KeyG; if(ke('KeyE'))i.wpn=1; if(ke('KeyQ'))i.wpn=-1; i.start=i.start||ke('Enter')||mouse.clickEdge;
   i.sprint=i.sprint||ke('KeyV'); if(ke('Digit1'))i.wsel=0; if(ke('Digit2'))i.wsel=1; if(ke('Digit3'))i.wsel=2; i.pause=i.pause||ke('Escape')||ke('KeyP'); i.restart=i.restart||ke('KeyT');
   if(ke('KeyM')){MUS.on=!MUS.on; say(MUS.on?'MÚSICA ON':'MÚSICA OFF',1);}
-  for(const c in kEdge)delete kEdge[c]; mouse.clickEdge=false;
+  for(const c in kEdge)delete kEdge[c]; for(const c in kUp)delete kUp[c]; mouse.clickEdge=false;
   i.mdx=mouse.dx; i.mdy=mouse.dy; mouse.dx=mouse.dy=0;
   return i;
 }
@@ -494,7 +502,7 @@ function updatePlayer(dt){
     const qx=cx*D+ox,qz=cz*D+oz,ql=hyp(qx,qz); P.fx=qx/ql;P.fz=qz/ql;
   }else if(i.mouseAim){
     const rc=new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(mouse.x,mouse.y),camera);
-    const pt=new THREE.Vector3(); if(rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-.9),pt)){const dx=pt.x-P.x,dz=pt.z-P.z,l=hyp(dx,dz); if(l>.3){P.fx=dx/l;P.fz=dz/l;}}
+    const pt=new THREE.Vector3(); if(rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-.9),pt)){const dx=pt.x-P.x,dz=pt.z-P.z,l=hyp(dx,dz); P.aimDist=l; if(l>.3){P.fx=dx/l;P.fz=dz/l;}}
   }else if(hyp(i.ax,i.ay)>.3){
     const wx=rx*i.ax+f.x*(-i.ay),wz=rz*i.ax+f.z*(-i.ay),l=hyp(wx,wz)||1,k=1-Math.exp(-16*dt);   // giro suavizado: el stick no "tiembla"
     const nx=P.fx+(wx/l-P.fx)*k,nz=P.fz+(wz/l-P.fz)*k,nl=hyp(nx,nz);
@@ -536,13 +544,15 @@ function updatePlayer(dt){
     P.meleeCd=.6; P.meleeAnim=.4; SFX.melee(); spark(P.x+P.fx,P.z+P.fz,1,0xffffff,3);
     for(const e of enemies)if(e.hp>0){const dx=e.x-P.x,dz=e.z-P.z,d=hyp(dx,dz); if(d<1.9&&(dx*P.fx+dz*P.fz)/(d||1)>.3)damageEnemy(e,34);}
   }
-  // granada
-  if(i.gren&&P.gCd<=0&&P.gren>0&&P.rollT<=0){
-    P.gren--; P.gCd=.8;
-    const dist=P.sh?12:9; let tx=P.x+P.fx*dist,tz=P.z+P.fz*dist;
+  // granada: mantén ○ / G para ver el arco y dónde cae (stick der. o ratón = distancia); suelta para lanzar
+  const gwant=(i.grenHeld||i.grenRel)&&P.gCd<=0&&P.gren>0&&P.rollT<=0&&!P.vault;
+  if(gwant){
+    const sm=hyp(i.ax,i.ay),dist=P.sh?12:i.mouseAim?clamp(P.aimDist||9,3,13):sm>.3?clamp(4+sm*9,4,13):9;
+    let tx=P.x+P.fx*dist,tz=P.z+P.fz*dist;
     for(const b of tall){const t=segBox(P.x,P.z,tx,tz,b,.3); if(t>=0){tx=P.x+(tx-P.x)*Math.max(0,t-.05);tz=P.z+(tz-P.z)*Math.max(0,t-.05);}}
-    throwGrenade(P.x,P.z,tx,tz,'p');
-  }
+    if(i.grenRel){P.gren--; P.gCd=.8; throwGrenade(P.x,P.z,tx,tz,'p'); showArc(false);}
+    else showArc(true,P.x,P.z,tx,tz);
+  }else showArc(false);
   // recoger
   for(let k=pickups.length-1;k>=0;k--){const p=pickups[k];
     if(hyp(p.x-P.x,p.z-P.z)<1.1){
@@ -807,7 +817,7 @@ function updateHud(dt){
 }
 
 /* ============ BUCLE ============ */
-const CONTROLS='STICK IZQ mover · STICK DER apuntar (en hombro: ↑↓ vertical, cabeza)\nR2 disparar · L2 hombro / cobertura (cámara al hombro der.; pasa sola al izq. si un muro tapa · L3 en hombro: cambiarlo a mano)\nR1 toque: voltereta (andando) · agacharse (quieto) · SALTAR (junto a trinchera baja)\nR1 mantener: agachado / reptar\nL3 sprint (toggle, con aliento) · R1 con sprint: DERRAPE\nL1 o □ recargar · R3 o ✕ cuerpo a cuerpo · ○ granada\n△ cambia arma · cruceta ↑ fusil  → escopeta  ← pistola\nStart: pausa\n\nEn cobertura, disparar te asoma: solo entonces te dañan.\nTeclado: WASD · ratón · clic dcho = L2 (el ratón mueve la mira) · Espacio dash · Shift sprint (mantener, o V) · C = R1\nR recargar · F melee · G granada · ruleta o 1/2/3 arma · M música · Esc pausa · T reiniciar';
+const CONTROLS='STICK IZQ mover · STICK DER apuntar (en hombro: ↑↓ vertical, cabeza)\nR2 disparar · L2 hombro / cobertura (cámara al hombro der.; pasa sola al izq. si un muro tapa · L3 en hombro: cambiarlo a mano)\nR1 toque: voltereta (andando) · agacharse (quieto) · SALTAR (junto a trinchera baja)\nR1 mantener: agachado / reptar\nL3 sprint (toggle, con aliento) · R1 con sprint: DERRAPE\nL1 o □ recargar · R3 o ✕ cuerpo a cuerpo · ○ granada (mantener: arco y distancia; soltar: lanzar)\n△ cambia arma · cruceta ↑ fusil  → escopeta  ← pistola\nStart: pausa\n\nEn cobertura, disparar te asoma: solo entonces te dañan.\nTeclado: WASD · ratón · clic dcho = L2 (el ratón mueve la mira) · Espacio dash · Shift sprint (mantener, o V) · C = R1\nR recargar · F melee · G granada (mantener = arco, soltar = lanzar) · ruleta o 1/2/3 arma · M música · Esc pausa · T reiniciar';
 function titleScreen(){showCenter('<h1>TRINCHERA</h1><pre>'+CONTROLS+'</pre><div class="go">Pulsa ✕ (o A) para empezar</div>');}
 function pauseScreen(){showCenter('<h1>PAUSA</h1><pre>'+CONTROLS+'</pre><div class="go">Start / ✕: continuar · □ (o T): reiniciar nivel</div>');}
 let last=performance.now();
