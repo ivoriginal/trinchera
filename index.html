@@ -104,7 +104,7 @@ function addBox(x,z,w,d,h,isLow,col){
   const b={x0:x-w/2,x1:x+w/2,z0:z-d/2,z1:z+d/2,h,low:isLow,cx:x,cz:z,hw:w/2,hd:d/2};
   boxes.push(b); (isLow?low:tall).push(b);
   const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat(col||(isLow?0x8a6a40:0x9a937c)));
-  m.position.set(x,h/2,z); scene.add(m); b.mesh=m;
+  m.position.set(x,h/2,z); scene.add(m); b.mesh=m; return b;
 }
 const LS=.62;
 function oldBox(x,z,w,d,h,isLow,col){addBox(-z,x*LS,d,isLow?Math.max(w*.8,1.8):Math.max(w*LS,1.5),h,isLow,col);}
@@ -125,8 +125,12 @@ for(const [x,z,w] of [[-7,-42,3],[7,-42,3],[0,-48,3.5],[-9,-54,3],[9,-54,3],[0,-
 // puerta 2 (hueco lateral derecho)
 oldBox(-3,-68,20,2,3,false);
 // tramo 3: trincheras
-// (tramo 3 = pasillo 2D: una barrera baja cada 8 m a lo ancho del carril; se salta con R1)
-for(const x of [75,83,91,99]) addBox(x,0,1.2,3.4,1.1,true,x%16<8?0x8a7650:0x7a6a45);
+// (tramo 3 = pasillo 2D estrecho: paredes altas a ambos lados, techo solo visual y una barrera baja cada 8 m; se salta con R1)
+const CH=4.6;
+addBox(86.5,-2.6,35,1.2,CH,false,0x6f6c58);                 // pared del fondo, x 69..104
+addBox(88.5,2.6,31,1.2,CH,false,0x6f6c58).cutN=true;        // pared cercana (se "corta" en la vista lateral), x 73..104
+const ceil=new THREE.Mesh(new THREE.BoxGeometry(35,.4,6.4),mat(0x4d4b3c)); ceil.position.set(86.5,CH+.2,0); ceil.visible=false; scene.add(ceil);
+for(const x of [75,83,91,99]) addBox(x,0,1.2,4,1.1,true,x%16<8?0x8a7650:0x7a6a45);
 // meta
 const exitM=new THREE.Mesh(new THREE.BoxGeometry(4,3,9),basic(0x55ff99,{transparent:true,opacity:.35})); exitM.position.set(108,1.5,0); scene.add(exitM);
 const EXIT={x0:105.5,x1:110.5,z0:-4.5,z1:4.5};
@@ -299,7 +303,7 @@ const CAMS={
   // lateral = 2D: cámara a la altura de los ojos, muy lejos y con teleobjetivo (sin profundidad visible); lane = semiancho del pasillo (z)
   lateral:{a:Math.atan2(-1,0),h:1.7,back:30,fov:20,ahead:1.5,ly:.9,cut:true,lane:1.2}
 };
-const CAMZ=[[0,'iso'],[34,'alta'],[68,'lateral']];   // [desde x, preset]: coincide con las puertas 1 (x≈35) y 2 (x≈68)
+const CAMZ=[[0,'iso'],[34,'alta'],[69.6,'lateral']];   // [desde x, preset]: tras las puertas 1 (x≈35) y 2 (x≈68, hueco por z>4.3)
 const camCur=Object.assign({},CAMS.iso);
 const lead={x:0,z:0};
 let cutOn=false; const GCLIP=new THREE.Plane(new THREE.Vector3(0,0,-1),2.2); renderer.localClippingEnabled=true;   // suelo recortado en z>2.2 en vista lateral
@@ -624,7 +628,8 @@ function updateCamera(dt){
   for(const q of ['h','back','fov','ahead','ly'])camCur[q]+=(cz_[q]-camCur[q])*kc;
   ISO.x=Math.cos(camCur.a); ISO.z=Math.sin(camCur.a);
   if(!!cz_.cut!==cutOn){cutOn=!!cz_.cut;   // vista lateral: se "corta" el muro cercano y el suelo de ese lado (escenario de teatro)
-    for(const b of boxes)if(!b.low&&b.cz>6)b.mesh.visible=!cutOn;
+    for(const b of boxes)if((!b.low&&b.cz>6)||b.cutN)b.mesh.visible=!cutOn;
+    ceil.visible=cutOn;
     ground.material.clippingPlanes=cutOn?[GCLIP]:[];}
   if(P.sh&&(state==='play'||state==='pause')){
     const cx=Math.cos(P.yaw),cz=Math.sin(P.yaw);
