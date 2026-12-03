@@ -163,13 +163,25 @@ function makeChar(main,joint,silh){
   const ch={g,root,mixer:new THREE.AnimationMixer(root),mats,acts:{},cur:null,hand,lx:0,lz:0,sp:0};
   g.userData.ch=ch; g.userData.mats=mats; return ch;
 }
-function play(ch,name,o){
-  o=o||{}; const clip=CHAR.clips[name]; if(!clip)return;
-  const a=ch.acts[name]||(ch.acts[name]=ch.mixer.clipAction(clip));
-  a.timeScale=o.ts||1;
-  if(ch.cur===a){if(o.restart){a.reset(); a.play();} return;}
-  a.reset(); a.setLoop(o.once?THREE.LoopOnce:THREE.LoopRepeat,Infinity); a.clampWhenFinished=!!o.once; a.enabled=true;
-  if(ch.cur)a.crossFadeFrom(ch.cur,o.fade||.15,false); a.play(); ch.cur=a;
+// Dos capas: L = piernas/cadera/raíz, U = torso, brazos y cabeza (hijos de spine_01). Así se camina con las piernas y se apunta con los brazos.
+const ONCEU={Pistol_Shoot:1,Punch_Cross:1,Pistol_Reload:1};
+CHAR.lc={}; CHAR.upper=new Set();
+function layerClip(name,part){
+  const k=name+'|'+part; if(CHAR.lc[k])return CHAR.lc[k]; const c=CHAR.clips[name]; if(!c)return null;
+  if(!CHAR.upper.size){const sp=CHAR.gltf.scene.getObjectByName('spine_01'); sp&&sp.traverse(o=>CHAR.upper.add(o.name));}
+  return CHAR.lc[k]=new THREE.AnimationClip(k,c.duration,c.tracks.filter(t=>CHAR.upper.has(t.name.split('.')[0])===(part==='U')));
+}
+function layer(ch,part,name,ts,once,fade,restart){
+  const cl=layerClip(name,part); if(!cl)return; const key=name+'|'+part,k='cur'+part;
+  const a=ch.acts[key]||(ch.acts[key]=ch.mixer.clipAction(cl)); a.timeScale=ts;
+  if(ch[k]===a){if(restart){a.reset(); a.play();} return;}
+  a.reset(); a.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,Infinity); a.clampWhenFinished=!!once; a.enabled=true;
+  if(ch[k])a.crossFadeFrom(ch[k],fade,false); a.play(); ch[k]=a;
+}
+function play(ch,lo,up,o){
+  o=o||{}; up=up||lo;
+  layer(ch,'L',lo,o.ts||1,o.once,o.fade||.15,false);
+  layer(ch,'U',up,up===lo?(o.ts||1):1,o.once||ONCEU[up],o.fade||.15,o.restartU);
 }
 function charSpeed(ch,x,z,dt){const v=hyp(x-ch.lx,z-ch.lz)/Math.max(dt,1e-3); ch.lx=x; ch.lz=z; ch.sp+=(Math.min(v,14)-ch.sp)*Math.min(1,dt*10); return ch.sp;}
 const pm=figure(0x3d6b8f,0xc9a27a,false,true); scene.add(pm);
@@ -567,19 +579,22 @@ function updatePlayer(dt){
 function animPlayer(dt){
   const ch=pm.userData.ch; if(!ch)return;
   const sp=charSpeed(ch,P.x,P.z,dt),mv=sp>.7&&P.moving;
-  let n='Pistol_Idle_Loop',o={};
-  if(P.hp<=0||state==='dead'){n='Death01';o={once:true,fade:.1};}
-  else if(P.vault)n='Jump_Loop';
-  else if(P.rollT>0||P.slideT>0){n='Roll';o={ts:1.2,once:true,fade:.08};}
-  else if(P.stance!=='stand'){n=mv?'Crouch_Fwd_Loop':'Crouch_Idle_Loop'; o={ts:mv?clamp(sp/2.4,.6,1.6):1};}
-  else if(P.sprint&&mv){n='Sprint_Loop'; o={ts:clamp(sp/7.5,.7,1.4)};}
-  else if(mv){n=sp<3?'Walk_Loop':'Jog_Fwd_Loop'; o={ts:clamp(sp/(sp<3?1.7:4.2),.6,1.5)};}
-  else if(P.meleeAnim>0){n='Punch_Cross'; o={once:true,fade:.05};}
-  else if(P.reloading>0)n='Pistol_Reload';
-  else if(P.shootAnim>0){n='Pistol_Shoot'; o={once:true,restart:P.shootNew,fade:.05};}
-  else n=P.sh?(P.aimY>.2?'Pistol_Aim_Up':P.aimY<-.2?'Pistol_Aim_Down':'Pistol_Aim_Neutral'):'Pistol_Idle_Loop';
-  P.shootNew=false; P.shootAnim=Math.max(0,P.shootAnim-dt); P.meleeAnim=Math.max(0,P.meleeAnim-dt);
-  play(ch,n,o); ch.mixer.update(dt);
+  let lo='Pistol_Idle_Loop',up=null,o={};
+  if(P.hp<=0||state==='dead'){lo='Death01'; o={once:true,fade:.1};}
+  else if(P.vault)lo='Jump_Loop';
+  else if(P.rollT>0||P.slideT>0){lo='Roll'; o={ts:1.2,once:true,fade:.08};}
+  else if(P.sprint&&mv){lo='Sprint_Loop'; o={ts:clamp(sp/7.5,.7,1.4)};}
+  else{
+    // torso: pose de apuntar siempre que te muevas; disparo, puñetazo y recarga lo sustituyen un momento
+    const aimU=P.meleeAnim>0?'Punch_Cross':P.reloading>0?'Pistol_Reload':P.shootAnim>0?'Pistol_Shoot':
+      P.sh?(P.aimY>.2?'Pistol_Aim_Up':P.aimY<-.2?'Pistol_Aim_Down':'Pistol_Aim_Neutral'):'Pistol_Aim_Neutral';
+    const special=aimU!=='Pistol_Aim_Neutral'||P.sh;
+    if(P.stance!=='stand'){lo=mv?'Crouch_Fwd_Loop':'Crouch_Idle_Loop'; o={ts:mv?clamp(sp/2.4,.6,1.6):1}; up=(mv||special)?aimU:null;}
+    else if(mv){lo=sp<3?'Walk_Loop':'Jog_Fwd_Loop'; o={ts:clamp(sp/(sp<3?1.7:4.2),.6,1.5)}; up=aimU;}
+    else up=special?aimU:null;
+  }
+  o.restartU=P.shootNew; P.shootNew=false; P.shootAnim=Math.max(0,P.shootAnim-dt); P.meleeAnim=Math.max(0,P.meleeAnim-dt);
+  play(ch,lo,up,o); ch.mixer.update(dt);
 }
 
 /* ============ ENEMIGOS ============ */
@@ -616,19 +631,20 @@ function enemyShoot(e,dist){
   e.exposeT=.35; e.shot=1; SFX.eshot(clamp(1-dist/25,.15,1));
 }
 function animEnemy(e,dt){
-  const ch=e.ch,sp=charSpeed(ch,e.x,e.z,dt),mv=sp>.7;
-  if(e.shot&&e.stance!=='crouch'&&!mv){play(ch,'Pistol_Shoot',{once:true,restart:true,fade:.05}); e.shot=0;}
-  else if(e.shot)e.shot=0;
-  else if(ch.cur===ch.acts.Pistol_Shoot&&e.exposeT>0&&!mv){}
-  else if(e.state==='idle')play(ch,mv?'Walk_Loop':'Idle_Loop',{ts:mv?clamp(sp/1.7,.6,1.4):1});
-  else if(mv)play(ch,'Jog_Fwd_Loop',{ts:clamp(sp/4.2,.6,1.5)});
-  else if(e.stance==='crouch')play(ch,'Crouch_Idle_Loop');
-  else if(e.phase==='peek'||e.windup>0||e.burstLeft>0)play(ch,'Pistol_Aim_Neutral');
-  else play(ch,'Pistol_Idle_Loop');
-  ch.mixer.update(dt);
+  const ch=e.ch,sp=charSpeed(ch,e.x,e.z,dt),mv=sp>.7,shoot=e.shot; e.shot=0;
+  let lo='Pistol_Idle_Loop',up=null,o={};
+  if(e.state==='idle'){lo=mv?'Walk_Loop':'Idle_Loop'; o={ts:mv?clamp(sp/1.7,.6,1.4):1};}
+  else{
+    const aiming=e.phase==='peek'||e.windup>0||e.burstLeft>0||e.exposeT>0||shoot;
+    const upper=(shoot||e.exposeT>0)?'Pistol_Shoot':aiming?'Pistol_Aim_Neutral':'Pistol_Idle_Loop';
+    if(mv){lo='Jog_Fwd_Loop'; o={ts:clamp(sp/4.2,.6,1.5)}; up=aiming?upper:'Pistol_Aim_Neutral';}   // corre con las piernas y apunta con los brazos
+    else if(e.stance==='crouch')lo='Crouch_Idle_Loop';
+    else up=upper;
+  }
+  o.restartU=!!shoot; play(ch,lo,up,o); ch.mixer.update(dt);
 }
 function updateEnemy(e,dt){
-  if(e.hp<=0){if(e.ch&&e.dieT>0){e.dieT-=dt; play(e.ch,'Death01',{once:true,fade:.1}); e.ch.mixer.update(dt); if(e.dieT<=0)e.m.visible=false;} return;}
+  if(e.hp<=0){if(e.ch&&e.dieT>0){e.dieT-=dt; play(e.ch,'Death01',null,{once:true,fade:.1}); e.ch.mixer.update(dt); if(e.dieT<=0)e.m.visible=false;} return;}
   e.flash=Math.max(0,e.flash-dt); e.exposeT=Math.max(0,e.exposeT-dt);
   const dx=P.x-e.x,dz=P.z-e.z,dist=hyp(dx,dz),nx=dx/(dist||1),nz=dz/(dist||1);
   const see=los(e.x,e.z,P.x,P.z);
