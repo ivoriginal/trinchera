@@ -326,6 +326,13 @@ function tryCover(){
   say('COBERTURA',.8);
 }
 function nearLow(r){let best=null,bd=r;for(const b of low){const cx=clamp(P.x,b.x0,b.x1),cz=clamp(P.z,b.z0,b.z1),d=hyp(P.x-cx,P.z-cz);if(d<bd){bd=d;best=b;}}return best;}
+// muro bajo a menos de r Y delante de ti (a ≤60° de hacia donde apuntas): solo entonces R1 salta; si pasas de largo o miras a otro lado, no
+function facingLow(r){
+  let best=null,bd=r;
+  for(const b of low){const cx=clamp(P.x,b.x0,b.x1),cz=clamp(P.z,b.z0,b.z1),dx=cx-P.x,dz=cz-P.z,d=hyp(dx,dz);
+    if(d<bd&&d>1e-3&&(dx*P.fx+dz*P.fz)/d>.5){bd=d;best=b;}}
+  return best;
+}
 function startVault(b){
   const cx=clamp(P.x,b.x0,b.x1),cz=clamp(P.z,b.z0,b.z1),ex=P.x-cx,ez=P.z-cz; let tx,tz;
   if(Math.abs(ex)>=Math.abs(ez)){tx=ex>=0?b.x0-.8:b.x1+.8;tz=P.z;}else{tz=ez>=0?b.z0-.8:b.z1+.8;tx=P.x;}
@@ -384,7 +391,7 @@ function updatePlayer(dt){
   // L1: toque = voltereta (en movimiento) o agacharse (quieto); mantener = agachado / reptar
   if(i.l1&&!P.l1p)P.l1T=0;
   if(i.l1)P.l1T+=dt;
-  if(!i.l1&&P.l1p&&P.l1T<=.25){const vb=P.rollT<=0?nearLow(1.3):null; if(vb){P.l1p=i.l1;startVault(vb);return;}
+  if(!i.l1&&P.l1p&&P.l1T<=.25){const vb=P.rollT<=0?facingLow(1.3):null; if(vb){P.l1p=i.l1;startVault(vb);return;}
     if(P.sprint&&P.moving&&P.slideT<=0&&P.rollT<=0){P.slideT=.6;P.sdx=mvx/(mag||1);P.sdz=mvz/(mag||1);P.sprint=false;P.cover=null;SFX.roll();}
     else if((P.moving||P.gThreat)&&P.rollCd<=0&&P.rollT<=0){P.rollT=.42;P.rollCd=.9;P.rdx=P.moving?mvx/(mag||1):P.fx;P.rdz=P.moving?mvz/(mag||1):P.fz;P.cover=null;SFX.roll();}   // con granada encima, R1 rueda aunque estés quieto
     else if(!P.moving)P.base=P.base==='crouch'?'stand':'crouch';}
