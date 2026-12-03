@@ -49,6 +49,8 @@ canvas{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated;i
 <div id="center"></div>
 <div id="rot">Pon el móvil en horizontal ↻</div>
 <script src="three.min.js"></script>
+<script src="lib/GLTFLoader.js"></script>
+<script src="lib/SkeletonUtils.js"></script>
 <script src="levels/nivel1.js"></script>
 <script>
 "use strict";
@@ -130,7 +132,7 @@ const WD=[
   {n:'PISTOLA',max:12,rate:.26,dmg:20,spread:.022,speed:40,life:.4,pellets:1,reload:1.1,auto:false}
 ];
 const P={yaw:0,cover:null,sOff:{x:0,z:0},x:1,z:0,hp:100,fx:1,fz:0,stance:'stand',base:'stand',l1T:0,l1p:false,rollT:0,rollCd:0,rdx:0,rdz:-1,exposeT:0,wp:0,reloading:0,cd:0,gren:3,meleeCd:0,gCd:0,flashT:0,sh:false,moving:false,
-  lean:0,aimY:0,vault:null,l2T:9,sc:1,stam:100,stamD:0,exh:false,sprint:false,slideT:0,sdx:0,sdz:0,shSide:1,shK:1,sideT:0,shMan:false,aimLatch:false,auto:false,gThreat:false,gRem:9,
+  lean:0,aimY:0,vault:null,l2T:9,sc:1,stam:100,stamD:0,exh:false,sprint:false,slideT:0,sdx:0,sdz:0,shSide:1,shK:1,sideT:0,shMan:false,aimLatch:false,shootAnim:0,shootNew:false,meleeAnim:0,auto:false,gThreat:false,gRem:9,
   w:[{mag:30,res:60},{mag:6,res:8},{mag:12,res:36}]};
 const enemies=[],bullets=[],grenades=[],pickups=[],fxs=[];
 let hintI=0,state='title',tLevel=0,shake=0,hurtFl=0,msgT=0,kbUsed=false;
@@ -145,17 +147,45 @@ function figure(bodyC,headC,own,silh){
   g.userData.mats=own?[body.material,head.material,gun.material]:[];
   return g;
 }
+/* ============ PERSONAJES ANIMADOS (Quaternius · Universal Animation Library, CC0) ============
+   Un solo modelo (maniquí con rig) con 43 animaciones; se tiñe por bando. Si no carga, el juego usa las figuras de cajas. */
+const CHAR={ready:false,gltf:null,clips:{}};
+function loadChars(){return new Promise((res,rej)=>new THREE.GLTFLoader().load('assets/ual.glb',g=>{CHAR.gltf=g; for(const c of g.animations)CHAR.clips[c.name]=c; CHAR.ready=true; res();},undefined,rej));}
+function makeChar(main,joint,silh){
+  const root=THREE.SkeletonUtils.clone(CHAR.gltf.scene),mats=[],extra=[];
+  root.traverse(o=>{if(!o.isMesh)return; o.frustumCulled=false;
+    const m=new THREE.MeshLambertMaterial({color:o.material.name==='M_Joints'?joint:main}); m.skinning=true; mats.push(m); o.material=m;
+    if(silh){stencilMark(m); const gm=ghost(0x9fe0ff,.6,false).clone(); gm.skinning=true; gm.stencilWrite=true; gm.stencilFunc=THREE.NotEqualStencilFunc; gm.stencilRef=1;
+      const s=new THREE.SkinnedMesh(o.geometry,gm); s.bind(o.skeleton,o.bindMatrix); s.frustumCulled=false; s.renderOrder=3; extra.push([o.parent,s]);}});
+  for(const [p,s] of extra)p.add(s);
+  const g=new THREE.Group(); root.scale.setScalar(.95); g.add(root);
+  const hand=root.getObjectByName('hand_r'),gun=new THREE.Mesh(new THREE.BoxGeometry(.09,.09,.55),mat(0x222222)); gun.rotation.x=Math.PI/2; gun.position.set(0,.28,.02); hand.add(gun);   // el arma sigue el antebrazo
+  const ch={g,root,mixer:new THREE.AnimationMixer(root),mats,acts:{},cur:null,hand,lx:0,lz:0,sp:0};
+  g.userData.ch=ch; g.userData.mats=mats; return ch;
+}
+function play(ch,name,o){
+  o=o||{}; const clip=CHAR.clips[name]; if(!clip)return;
+  const a=ch.acts[name]||(ch.acts[name]=ch.mixer.clipAction(clip));
+  a.timeScale=o.ts||1;
+  if(ch.cur===a){if(o.restart){a.reset(); a.play();} return;}
+  a.reset(); a.setLoop(o.once?THREE.LoopOnce:THREE.LoopRepeat,Infinity); a.clampWhenFinished=!!o.once; a.enabled=true;
+  if(ch.cur)a.crossFadeFrom(ch.cur,o.fade||.15,false); a.play(); ch.cur=a;
+}
+function charSpeed(ch,x,z,dt){const v=hyp(x-ch.lx,z-ch.lz)/Math.max(dt,1e-3); ch.lx=x; ch.lz=z; ch.sp+=(Math.min(v,14)-ch.sp)*Math.min(1,dt*10); return ch.sp;}
 const pm=figure(0x3d6b8f,0xc9a27a,false,true); scene.add(pm);
-const flashM=new THREE.Mesh(new THREE.BoxGeometry(.3,.3,.4),basic(0xffe680)); flashM.position.set(.3,.95,1); flashM.visible=false; pm.add(flashM);
+function attachPlayerChar(){const ch=makeChar(0x3f7ab0,0x24384a,true); for(const c of pm.children)c.visible=false; pm.add(ch.g); pm.userData.ch=ch; flashM.visible=false; play(ch,'Idle_Loop');}
+const flashM=new THREE.Mesh(new THREE.BoxGeometry(.3,.3,.4),basic(0xffe680)); flashM.position.set(.25,1.25,1); flashM.visible=false; pm.add(flashM);
 const laser=new THREE.Mesh(new THREE.BoxGeometry(.035,.035,1),basic(0xff2a2a,{transparent:true,opacity:.75})); laser.visible=false; scene.add(laser);
 const dot=new THREE.Mesh(new THREE.BoxGeometry(.18,.18,.18),basic(0xff6a6a)); dot.visible=false; scene.add(dot);
 const eyeGeo=new THREE.BoxGeometry(.3,.07,.05);
 
 function makeEnemy(t,x,z){
-  const m=figure(t==='r'?0x7a4a26:0x3a4048,0x2a2c31,true);
-  const eye=new THREE.Mesh(eyeGeo,basic(0xff3030)); eye.position.set(0,1.52,.2); m.add(eye);
+  let m,ch=null;
+  if(CHAR.ready){ch=makeChar(t==='r'?0x8a5a30:0x4a4f58,t==='r'?0x3a2410:0x1c1e22,false); m=ch.g;
+    const hd=ch.root.getObjectByName('Head'); const vz=new THREE.Mesh(new THREE.BoxGeometry(.2,.05,.06),basic(0xff3030)); vz.position.set(0,.09,.1); hd&&hd.add(vz); play(ch,'Idle_Loop');}
+  else{m=figure(t==='r'?0x7a4a26:0x3a4048,0x2a2c31,true); const eye=new THREE.Mesh(eyeGeo,basic(0xff3030)); eye.position.set(0,1.52,.2); m.add(eye);}
   scene.add(m);
-  const e={m,type:t,x,z,hp:36,state:'idle',stance:'stand',fx:0,fz:1,phase:'hide',pt:rnd(.2,1),windup:0,burstLeft:0,burstT:0,exposeT:0,spot:null,cb:null,coverT:0,
+  const e={m,ch,dieT:0,shot:0,type:t,x,z,hp:36,state:'idle',stance:'stand',fx:0,fz:1,phase:'hide',pt:rnd(.2,1),windup:0,burstLeft:0,burstT:0,exposeT:0,spot:null,cb:null,coverT:0,
     sideT:0,sideDir:1,sideT2:0,sideDir2:1,sx:x,sz:z,stuckAcc:0,gcd:rnd(2,4),flash:0};
   enemies.push(e); return e;
 }
@@ -400,7 +430,7 @@ function updatePlayer(dt){
   if(P.vault){
     const v=P.vault; v.t+=dt; const u=Math.min(1,v.t/v.T),ang=Math.atan2(v.tz-v.sz,v.tx-v.sx);
     P.x=v.sx+(v.tx-v.sx)*u; P.z=v.sz+(v.tz-v.sz)*u; P.fx=Math.cos(ang); P.fz=Math.sin(ang); P.yaw=ang;
-    pm.position.set(P.x,Math.sin(Math.PI*u)*1.1,P.z); pm.rotation.y=Math.atan2(P.fx,P.fz); pm.rotation.z=Math.sin(Math.PI*u)*.5; pm.scale.y=1; P.sc=1;
+    pm.position.set(P.x,Math.sin(Math.PI*u)*1.1,P.z); pm.rotation.y=Math.atan2(P.fx,P.fz); pm.rotation.z=pm.userData.ch?0:Math.sin(Math.PI*u)*.5; pm.scale.y=1; P.sc=1;
     laser.visible=dot.visible=false;
     if(u>=1){P.vault=null;P.x=v.tx;P.z=v.tz;resolve(P,.45);pm.position.y=0;pm.rotation.z=0;}
     return;
@@ -442,8 +472,7 @@ function updatePlayer(dt){
     P.yaw+=cv(sax)*TUNE.yawRate*dt*(i.fire?.7:1)+(i.mdx||0)*.0032; P.aimY=clamp(P.aimY-cv(say_)*TUNE.pitchRate*dt-(i.mdy||0)*.0032,-.5,.7); const cx=Math.cos(P.yaw),cz=Math.sin(P.yaw);
     if(i.sprint&&wasSh){P.shSide=-P.shSide;P.shMan=true;P.sideT=.3;}   // L3 en hombro: cambiar de hombro a mano
     pickSide(dt); P.shK+=(P.shSide-P.shK)*Math.min(1,dt*8);
-    const lowC=P.cover&&P.cover.low;   // sobre cobertura baja: la cámara retrocede; en el resto, hombro lateral
-    const ox=lowC?P.cover.nx*1.0:-cz*SH.lat*P.shK, oz=lowC?P.cover.nz*1.0:cx*SH.lat*P.shK; P.sOff.x=ox;P.sOff.z=oz;
+    const ox=-cz*SH.lat*P.shK, oz=cx*SH.lat*P.shK; P.sOff.x=ox;P.sOff.z=oz;   // hombro lateral siempre (con el personaje animado, centrado taparía la vista)
     // las balas convergen en lo que hay bajo la mira (muro o enemigo; si no, 30 m) para acertar también de cerca
     let D=30; const x0=P.x+ox,z0=P.z+oz;
     for(const b of tall){const t=segBox(x0,z0,x0+cx*30,z0+cz*30,b,0); if(t>=0)D=Math.min(D,t*30);}
@@ -479,7 +508,7 @@ function updatePlayer(dt){
   const want=W.auto?i.fire:i.fireEdge;
   if(want&&P.cd<=0&&P.reloading<=0&&P.rollT<=0){
     if(S.mag>0){
-      S.mag--; P.sprint=false; P.cd=W.rate; P.exposeT=.4; P.flashT=.05; stats.shots++;
+      S.mag--; P.shootAnim=.3; P.shootNew=true; P.sprint=false; P.cd=W.rate; P.exposeT=.4; P.flashT=.05; stats.shots++;
       const base=Math.atan2(P.fz,P.fx),sp=W.spread*(P.sh?.35:1)*(P.moving?1.6:1)*(P.stance!=='stand'?.7:1);
       for(let n=0;n<W.pellets;n++)bullet(P.x+P.fx*.8,P.z+P.fz*.8,base+(Math.random()-.5)*2*sp,W.speed,W.dmg,'p',W.life,Math.tan(P.aimY)*W.speed);
       P.wp===1?SFX.shotgun():SFX.shot(); shake=Math.max(shake,P.wp===1?.3:.08);
@@ -491,7 +520,7 @@ function updatePlayer(dt){
   }
   // cuerpo a cuerpo
   if(i.melee&&P.meleeCd<=0&&P.rollT<=0){
-    P.meleeCd=.6; SFX.melee(); spark(P.x+P.fx,P.z+P.fz,1,0xffffff,3);
+    P.meleeCd=.6; P.meleeAnim=.4; SFX.melee(); spark(P.x+P.fx,P.z+P.fz,1,0xffffff,3);
     for(const e of enemies)if(e.hp>0){const dx=e.x-P.x,dz=e.z-P.z,d=hyp(dx,dz); if(d<1.9&&(dx*P.fx+dz*P.fz)/(d||1)>.3)damageEnemy(e,34);}
   }
   // granada
@@ -521,8 +550,8 @@ function updatePlayer(dt){
   let lox=0,loz=0,lrz=0;
   if(P.cover&&P.lean>.01&&!P.cover.low){const th=pm.rotation.y,sg=(P.cover.nx*Math.cos(th)-P.cover.nz*Math.sin(th))>=0?1:-1; lox=P.cover.nx*.4*P.lean; loz=P.cover.nz*.4*P.lean; lrz=-sg*.35*P.lean;}
   pm.position.set(P.x+lox,0,P.z+loz);
-  const st=P.rollT>0?.5:(P.stance==='prone'?.3:P.stance==='crouch'?.62:1); P.sc+=(st-P.sc)*Math.min(1,dt*16); pm.scale.y=P.sc;
-  pm.rotation.z=P.rollT>0?Math.sin(P.rollT*15)*.4:lrz;
+  const hasCh=!!pm.userData.ch,st=P.rollT>0?.5:(P.stance==='prone'?.3:P.stance==='crouch'?.62:1); P.sc+=(st-P.sc)*Math.min(1,dt*16); pm.scale.y=hasCh?1:P.sc;
+  pm.rotation.z=hasCh?lrz:(P.rollT>0?Math.sin(P.rollT*15)*.4:lrz);
   flashM.visible=P.flashT>0;
   // láser: muestra dónde van las balas
   const lx0=P.x+P.fx*.8,lz0=P.z+P.fz*.8; let L=16;
@@ -534,6 +563,24 @@ function updatePlayer(dt){
   laser.visible=dot.visible=P.rollT<=0;
 }
 
+function animPlayer(dt){
+  const ch=pm.userData.ch; if(!ch)return;
+  const sp=charSpeed(ch,P.x,P.z,dt),mv=sp>.7&&P.moving;
+  let n='Pistol_Idle_Loop',o={};
+  if(P.hp<=0||state==='dead'){n='Death01';o={once:true,fade:.1};}
+  else if(P.vault)n='Jump_Loop';
+  else if(P.rollT>0||P.slideT>0){n='Roll';o={ts:1.2,once:true,fade:.08};}
+  else if(P.stance!=='stand'){n=mv?'Crouch_Fwd_Loop':'Crouch_Idle_Loop'; o={ts:mv?clamp(sp/2.4,.6,1.6):1};}
+  else if(P.sprint&&mv){n='Sprint_Loop'; o={ts:clamp(sp/7.5,.7,1.4)};}
+  else if(mv){n=sp<3?'Walk_Loop':'Jog_Fwd_Loop'; o={ts:clamp(sp/(sp<3?1.7:4.2),.6,1.5)};}
+  else if(P.meleeAnim>0){n='Punch_Cross'; o={once:true,fade:.05};}
+  else if(P.reloading>0)n='Pistol_Reload';
+  else if(P.shootAnim>0){n='Pistol_Shoot'; o={once:true,restart:P.shootNew,fade:.05};}
+  else n=P.sh?(P.aimY>.2?'Pistol_Aim_Up':P.aimY<-.2?'Pistol_Aim_Down':'Pistol_Aim_Neutral'):'Pistol_Idle_Loop';
+  P.shootNew=false; P.shootAnim=Math.max(0,P.shootAnim-dt); P.meleeAnim=Math.max(0,P.meleeAnim-dt);
+  play(ch,n,o); ch.mixer.update(dt);
+}
+
 /* ============ ENEMIGOS ============ */
 function alertEnemy(e){
   if(e.state==='combat')return; e.state='combat'; e.coverT=0; SFX.alert();
@@ -541,7 +588,7 @@ function alertEnemy(e){
 }
 function damageEnemy(e,d){
   e.hp-=d; e.flash=.1; SFX.hit(); spark(e.x,e.z,1,0xff5050,3); alertEnemy(e);
-  if(e.hp<=0){stats.kills++; SFX.kill(); scene.remove(e.m); spark(e.x,e.z,1,0x884444,8);}
+  if(e.hp<=0){stats.kills++; SFX.kill(); if(e.ch)e.dieT=3.2; else scene.remove(e.m); spark(e.x,e.z,1,0x884444,8);}
 }
 function pickCover(e){
   let best=null,bs=1e9;
@@ -565,10 +612,22 @@ function moveEnemy(e,tx,tz,speed,dt){
 function enemyShoot(e,dist){
   const a=Math.atan2(P.z-e.z,P.x-e.x)+(Math.random()-.5)*2*(.04+dist*.0055);
   bullet(e.x+Math.cos(a)*.7,e.z+Math.sin(a)*.7,a,22,TUNE.eDmg,'e',.7);
-  e.exposeT=.35; SFX.eshot(clamp(1-dist/25,.15,1));
+  e.exposeT=.35; e.shot=1; SFX.eshot(clamp(1-dist/25,.15,1));
+}
+function animEnemy(e,dt){
+  const ch=e.ch,sp=charSpeed(ch,e.x,e.z,dt),mv=sp>.7;
+  if(e.shot&&e.stance!=='crouch'&&!mv){play(ch,'Pistol_Shoot',{once:true,restart:true,fade:.05}); e.shot=0;}
+  else if(e.shot)e.shot=0;
+  else if(ch.cur===ch.acts.Pistol_Shoot&&e.exposeT>0&&!mv){}
+  else if(e.state==='idle')play(ch,mv?'Walk_Loop':'Idle_Loop',{ts:mv?clamp(sp/1.7,.6,1.4):1});
+  else if(mv)play(ch,'Jog_Fwd_Loop',{ts:clamp(sp/4.2,.6,1.5)});
+  else if(e.stance==='crouch')play(ch,'Crouch_Idle_Loop');
+  else if(e.phase==='peek'||e.windup>0||e.burstLeft>0)play(ch,'Pistol_Aim_Neutral');
+  else play(ch,'Pistol_Idle_Loop');
+  ch.mixer.update(dt);
 }
 function updateEnemy(e,dt){
-  if(e.hp<=0)return;
+  if(e.hp<=0){if(e.ch&&e.dieT>0){e.dieT-=dt; play(e.ch,'Death01',{once:true,fade:.1}); e.ch.mixer.update(dt); if(e.dieT<=0)e.m.visible=false;} return;}
   e.flash=Math.max(0,e.flash-dt); e.exposeT=Math.max(0,e.exposeT-dt);
   const dx=P.x-e.x,dz=P.z-e.z,dist=hyp(dx,dz),nx=dx/(dist||1),nz=dz/(dist||1);
   const see=los(e.x,e.z,P.x,P.z);
@@ -598,7 +657,8 @@ function updateEnemy(e,dt){
   }
   for(const o of enemies)if(o!==e&&o.hp>0){const ex=e.x-o.x,ez=e.z-o.z,d=hyp(ex,ez); if(d<.9&&d>1e-4){e.x+=ex/d*.5*dt*3;e.z+=ez/d*.5*dt*3;}}
   e.m.position.set(e.x,0,e.z); e.m.rotation.y=Math.atan2(e.fx,e.fz);
-  e.m.scale.y=e.stance==='crouch'?.62:1;
+  e.m.scale.y=e.ch?1:(e.stance==='crouch'?.62:1);
+  if(e.ch)animEnemy(e,dt);
   const em=e.flash>0?0xffffff:0x000000; for(const mt of e.m.userData.mats)mt.emissive.setHex(em);
 }
 
@@ -755,12 +815,14 @@ function step(dt){
   for(let k=fxs.length-1;k>=0;k--){const f=fxs[k]; f.life-=dt; if(f.upd)f.upd(f,dt); if(f.life<=0){scene.remove(f.m);fxs.splice(k,1);}}
   for(const p of pickups){p.ph+=dt*3; p.m.position.y=.6+Math.sin(p.ph)*.12; p.m.rotation.y+=dt*1.5;}
   if(state!=='play')laser.visible=dot.visible=false;
+  if(state!=='pause')animPlayer(dt);
   if(AC&&AC.state==='running'){if(!MUS.master)musInit(); musUpdate(dt);}
   if(state==='play'&&P.hp>0&&P.hp<30){heartT-=dt; if(heartT<=0){SFX.heart(); heartT=.95;}}
   updateCamera(dt); updateHud(dt); updateArrows();
 }
 function loop(now){requestAnimationFrame(loop); const dt=Math.min(.05,(now-last)/1000); last=now; step(dt); renderer.render(scene,camera);}
-loadLevel(LEVELS[(+new URLSearchParams(location.search).get('n')||1)-1]||LEVELS[0]); reset(); titleScreen(); pm.position.set(P.x,0,P.z); requestAnimationFrame(loop);
+loadLevel(LEVELS[(+new URLSearchParams(location.search).get('n')||1)-1]||LEVELS[0]); reset(); titleScreen(); pm.position.set(P.x,0,P.z);
+loadChars().then(()=>{attachPlayerChar(); if(state==='title')reset();}).catch(err=>console.warn('Modelo no cargado, se usan cajas:',err)); requestAnimationFrame(loop);
 window.G={P,enemies,bullets,stats,bullet,get state(){return state;},set state(v){state=v;},boxes,scene,camera,reset,inp:()=>inp};
 </script>
 </body>
