@@ -558,7 +558,8 @@ function updatePlayer(dt){
     showCenter('<h1>'+LV.name+' COMPLETADO</h1><pre>Tiempo: '+tLevel.toFixed(0)+' s\nEnemigos abatidos: '+stats.kills+' / '+LV.enemies.length+'\nDisparos: '+stats.shots+'\nMunición restante: '+P.w[0].mag+'+'+P.w[0].res+' fusil · '+P.w[1].mag+'+'+P.w[1].res+' escopeta · '+P.gren+' granadas</pre><div class="go">Pulsa ✕ (o A) para repetir</div>');
   }
   // malla
-  pm.rotation.y=Math.atan2(P.fx,P.fz);
+  // voltereta y derrape: el cuerpo gira hacia donde te lanzas (no hacia donde apuntas)
+  pm.rotation.y=P.rollT>0?Math.atan2(P.rdx,P.rdz):P.slideT>0?Math.atan2(P.sdx,P.sdz):Math.atan2(P.fx,P.fz);
   P.lean+=((P.cover&&P.exposeT>0?1:0)-P.lean)*Math.min(1,dt*12);
   let lox=0,loz=0,lrz=0;
   if(P.cover&&P.lean>.01&&!P.cover.low){const th=pm.rotation.y,sg=(P.cover.nx*Math.cos(th)-P.cover.nz*Math.sin(th))>=0?1:-1; lox=P.cover.nx*.4*P.lean; loz=P.cover.nz*.4*P.lean; lrz=-sg*.35*P.lean;}
