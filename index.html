@@ -22,6 +22,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated;i
 #xh{position:fixed;z-index:2;left:50%;top:50%;width:44px;height:44px;margin:-22px 0 0 -22px;border-left:3px solid rgba(255,255,255,.85);border-right:3px solid rgba(255,255,255,.85);box-sizing:border-box;pointer-events:none;display:none;filter:drop-shadow(1px 1px 0 #000)}
 #fs{position:fixed;z-index:4;top:max(8px,env(safe-area-inset-top));left:50%;transform:translateX(-50%);background:rgba(0,0,0,.45);color:#dfe8cf;border:1px solid #6b7a5c;font:12px ui-monospace,Menlo,monospace;padding:4px 10px;display:none}
 #msg{position:fixed;z-index:2;left:0;right:0;top:22%;text-align:center;font-size:14px;font-weight:bold;pointer-events:none;text-shadow:1px 1px 0 #000;color:#ffe9a0}
+#gw{position:fixed;z-index:2;left:0;right:0;top:34%;text-align:center;font-weight:bold;color:#ff5a4a;text-shadow:2px 2px 0 #000;pointer-events:none;display:none;animation:bl .5s steps(2) infinite}
 #hurt{position:fixed;z-index:2;inset:0;pointer-events:none;background:radial-gradient(ellipse at center,rgba(255,0,0,0) 40%,rgba(200,0,0,.65) 100%);opacity:0}
 #center{position:fixed;z-index:3;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;background:rgba(8,10,6,.72);text-align:center;padding:16px;box-sizing:border-box}
 #center h1{margin:0 0 8px;font-size:22px;letter-spacing:3px;color:#ffe9a0}
@@ -41,7 +42,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated;i
   <div id="pad">Pulsa un botón del mando para conectarlo</div>
 </div>
 <div id="xh"></div><button id="fs">⛶ pantalla completa</button>
-<div id="msg"></div>
+<div id="msg"></div><div id="gw"></div>
 <div id="hurt"></div>
 <div id="center"></div>
 <div id="rot">Pon el móvil en horizontal ↻</div>
@@ -134,7 +135,7 @@ const WD=[
   {n:'PISTOLA',max:12,rate:.26,dmg:20,spread:.022,speed:40,life:.4,pellets:1,reload:1.1,auto:false}
 ];
 const P={yaw:0,cover:null,sOff:{x:0,z:0},x:1,z:0,hp:100,fx:1,fz:0,stance:'stand',base:'stand',l1T:0,l1p:false,rollT:0,rollCd:0,rdx:0,rdz:-1,exposeT:0,wp:0,reloading:0,cd:0,gren:3,meleeCd:0,gCd:0,flashT:0,sh:false,moving:false,
-  lean:0,aimY:0,vault:null,l2T:9,sc:1,stam:100,stamD:0,exh:false,sprint:false,slideT:0,sdx:0,sdz:0,shSide:1,shK:1,sideT:0,shMan:false,
+  lean:0,aimY:0,vault:null,l2T:9,sc:1,stam:100,stamD:0,exh:false,sprint:false,slideT:0,sdx:0,sdz:0,shSide:1,shK:1,sideT:0,shMan:false,aimLatch:false,auto:false,gThreat:false,gRem:9,
   w:[{mag:30,res:60},{mag:6,res:8},{mag:12,res:36}]};
 const enemies=[],bullets=[],grenades=[],pickups=[],fxs=[];
 let state='title',tLevel=0,shake=0,hurtFl=0,msgT=0,kbUsed=false;
@@ -309,9 +310,11 @@ function startVault(b){
   P.vault={sx:P.x,sz:P.z,tx,tz,t:0,T:.55,box:b}; P.cover=null; SFX.roll(); say('SALTO',.5);
 }
 const pHitR=()=>P.cover&&P.lean>.3?.34:hitR(P);
+const SH={lat:1.3,back:3.0,h:2.3,fov:55};                 // cámara al hombro: desvío lateral, distancia, altura, fov
+const TUNE={yawRate:2.0,pitchRate:1.1,aimCurve:1.8,eDmg:5}; // puntería con stick (curva >1 = más fino en poco recorrido) y daño de bala enemiga
 // Hombro de la cámara: derecho por defecto; pasa al izquierdo si el muro lo tapa. side=+1 derecho, -1 izquierdo.
 function shScore(side){ // metros de vista libre hacia delante desde esa cámara (0 = cámara dentro/tras un muro)
-  const cx=Math.cos(P.yaw),cz=Math.sin(P.yaw),bx=P.x-cz*.9*side-cx*2.3,bz=P.z+cx*.9*side-cz*2.3;
+  const cx=Math.cos(P.yaw),cz=Math.sin(P.yaw),bx=P.x-cz*SH.lat*side-cx*SH.back,bz=P.z+cx*SH.lat*side-cz*SH.back;
   for(const b of tall)if(segBox(bx,bz,P.x,P.z,b,.2)>=0)return 0;
   let L=16; for(const b of tall){const t=segBox(bx,bz,bx+cx*16,bz+cz*16,b,.1); if(t>=0)L=Math.min(L,t*16);}
   return L;
@@ -331,6 +334,7 @@ function updatePlayer(dt){
     P.l2T=0;
     if(!P.vault){P.yaw=Math.atan2(P.fz,P.fx); tryCover();}
     P.shSide=1; P.shMan=false; pickSide(0,true); P.shK=P.shSide;
+    P.aimLatch=hyp(i.ax,i.ay)>.25; P.aimY=0;   // si ya llevas el stick derecho inclinado, se ignora hasta soltarlo (evita girar/mirar al cielo al entrar)
   }
   if(P.vault){
     const v=P.vault; v.t+=dt; const u=Math.min(1,v.t/v.T),ang=Math.atan2(v.tz-v.sz,v.tx-v.sx);
@@ -355,33 +359,46 @@ function updatePlayer(dt){
   if(i.l1)P.l1T+=dt;
   if(!i.l1&&P.l1p&&P.l1T<=.25){const vb=P.rollT<=0?nearLow(1.3):null; if(vb){P.l1p=i.l1;startVault(vb);return;}
     if(P.sprint&&P.moving&&P.slideT<=0&&P.rollT<=0){P.slideT=.6;P.sdx=mvx/(mag||1);P.sdz=mvz/(mag||1);P.sprint=false;P.cover=null;SFX.roll();}
-    else if(P.moving&&P.rollCd<=0&&P.rollT<=0){P.rollT=.42;P.rollCd=.9;P.rdx=mvx/(mag||1);P.rdz=mvz/(mag||1);P.cover=null;SFX.roll();}
+    else if((P.moving||P.gThreat)&&P.rollCd<=0&&P.rollT<=0){P.rollT=.42;P.rollCd=.9;P.rdx=P.moving?mvx/(mag||1):P.fx;P.rdz=P.moving?mvz/(mag||1):P.fz;P.cover=null;SFX.roll();}   // con granada encima, R1 rueda aunque estés quieto
     else if(!P.moving)P.base=P.base==='crouch'?'stand':'crouch';}
   if(i.roll&&P.rollCd<=0&&P.rollT<=0){const dx=P.moving?mvx/(mag||1):P.fx,dz=P.moving?mvz/(mag||1):P.fz; P.rollT=.42;P.rollCd=.9;P.rdx=dx;P.rdz=dz;P.cover=null;P.base='stand';SFX.roll();}
   P.l1p=i.l1;
   P.stance=(i.l1&&P.l1T>.25)?(P.moving?'prone':'crouch'):P.base;
   if(P.cover)P.stance=(P.cover.low&&P.exposeT<=0)?'crouch':'stand';
   if(P.slideT>0)P.stance='crouch';
+  // autocobertura: en combate, junto a un muro bajo te agachas solo; al disparar te asomas (como en cobertura manual)
+  const ab=(!P.sh&&P.rollT<=0&&P.slideT<=0&&!P.sprint&&enemies.some(e=>e.hp>0&&e.state==='combat'))?nearLow(1.0):null;
+  P.auto=!!ab;
+  if(ab&&!(i.l1&&P.l1T>.25))P.stance=P.exposeT<=0?'crouch':'stand';
   // apuntado
   if(!P.sh)P.aimY*=Math.max(0,1-dt*8);
   if(P.sh){
-    P.yaw+=i.ax*2.6*dt; P.aimY=clamp(P.aimY-i.ay*1.5*dt,-.5,.7); const cx=Math.cos(P.yaw),cz=Math.sin(P.yaw);
+    let sax=i.ax,say_=i.ay; if(P.aimLatch){if(hyp(sax,say_)<.25)P.aimLatch=false; sax=say_=0;}
+    const cv=v=>Math.sign(v)*Math.pow(Math.abs(v),TUNE.aimCurve);
+    P.yaw+=cv(sax)*TUNE.yawRate*dt*(i.fire?.7:1); P.aimY=clamp(P.aimY-cv(say_)*TUNE.pitchRate*dt,-.5,.7); const cx=Math.cos(P.yaw),cz=Math.sin(P.yaw);
     if(i.sprint&&wasSh){P.shSide=-P.shSide;P.shMan=true;P.sideT=.3;}   // L3 en hombro: cambiar de hombro a mano
     pickSide(dt); P.shK+=(P.shSide-P.shK)*Math.min(1,dt*8);
     const lowC=P.cover&&P.cover.low;   // sobre cobertura baja: la cámara retrocede; en el resto, hombro lateral
-    const ox=lowC?P.cover.nx*1.0:-cz*.9*P.shK, oz=lowC?P.cover.nz*1.0:cx*.9*P.shK; P.sOff.x=ox;P.sOff.z=oz;
-    const qx=cx*14+ox,qz=cz*14+oz,ql=hyp(qx,qz); P.fx=qx/ql;P.fz=qz/ql;   // las balas convergen en la mira (centro de pantalla)
+    const ox=lowC?P.cover.nx*1.0:-cz*SH.lat*P.shK, oz=lowC?P.cover.nz*1.0:cx*SH.lat*P.shK; P.sOff.x=ox;P.sOff.z=oz;
+    // las balas convergen en lo que hay bajo la mira (muro o enemigo; si no, 30 m) para acertar también de cerca
+    let D=30; const x0=P.x+ox,z0=P.z+oz;
+    for(const b of tall){const t=segBox(x0,z0,x0+cx*30,z0+cz*30,b,0); if(t>=0)D=Math.min(D,t*30);}
+    for(const e of enemies){if(e.hp<=0)continue; const ex=e.x-x0,ez=e.z-z0,sp=ex*cx+ez*cz; if(sp>1&&sp<D&&Math.abs(ex*cz-ez*cx)<hitR(e))D=sp;}
+    D=Math.max(D,2.5);
+    const qx=cx*D+ox,qz=cz*D+oz,ql=hyp(qx,qz); P.fx=qx/ql;P.fz=qz/ql;
   }else if(i.mouseAim){
     const rc=new THREE.Raycaster(); rc.setFromCamera(new THREE.Vector2(mouse.x,mouse.y),camera);
     const pt=new THREE.Vector3(); if(rc.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0,1,0),-.9),pt)){const dx=pt.x-P.x,dz=pt.z-P.z,l=hyp(dx,dz); if(l>.3){P.fx=dx/l;P.fz=dz/l;}}
   }else if(hyp(i.ax,i.ay)>.3){
-    const wx=rx*i.ax+f.x*(-i.ay),wz=rz*i.ax+f.z*(-i.ay),l=hyp(wx,wz)||1; P.fx=wx/l;P.fz=wz/l;
+    const wx=rx*i.ax+f.x*(-i.ay),wz=rz*i.ax+f.z*(-i.ay),l=hyp(wx,wz)||1,k=1-Math.exp(-16*dt);   // giro suavizado: el stick no "tiembla"
+    const nx=P.fx+(wx/l-P.fx)*k,nz=P.fz+(wz/l-P.fz)*k,nl=hyp(nx,nz);
+    if(nl<.2){P.fx=wx/l;P.fz=wz/l;}else{P.fx=nx/nl;P.fz=nz/nl;}
   }else if(P.moving){P.fx=mvx/(mag||1);P.fz=mvz/(mag||1);}
   // movimiento
   let vx,vz;
   if(P.rollT>0){P.rollT-=dt; vx=P.rdx*10;vz=P.rdz*10;}
   else if(P.slideT>0){P.slideT-=dt;const k=Math.max(0,P.slideT/.6);vx=P.sdx*(2.5+7*k);vz=P.sdz*(2.5+7*k);if(P.slideT<=0)P.base='crouch';}
-  else{const sp=(P.stance==='prone'?1.9:P.stance==='crouch'?3:P.sprint?8.6:5.4)*(P.sh?.55:1); vx=mvx*sp;vz=mvz*sp;}
+  else{const sp=(P.stance==='prone'?1.9:P.stance==='crouch'?(P.auto?4.2:3):P.sprint?8.6:5.4)*(P.sh?.55:1); vx=mvx*sp;vz=mvz*sp;}
   P.x+=vx*dt; resolve(P,.45); P.z+=vz*dt; resolve(P,.45);
   if(P.cover){const b=P.cover.box,qx=clamp(P.x,b.x0,b.x1),qz=clamp(P.z,b.z0,b.z1),d=hyp(P.x-qx,P.z-qz);
     if(d>1.35||d<1e-3)P.cover=null; else{P.cover.nx=(P.x-qx)/d;P.cover.nz=(P.z-qz)/d;P.x=qx+P.cover.nx*.55;P.z=qz+P.cover.nz*.55;}}
@@ -480,7 +497,7 @@ function moveEnemy(e,tx,tz,speed,dt){
 }
 function enemyShoot(e,dist){
   const a=Math.atan2(P.z-e.z,P.x-e.x)+(Math.random()-.5)*2*(.04+dist*.0055);
-  bullet(e.x+Math.cos(a)*.7,e.z+Math.sin(a)*.7,a,22,8,'e',.7);
+  bullet(e.x+Math.cos(a)*.7,e.z+Math.sin(a)*.7,a,22,TUNE.eDmg,'e',.7);
   e.exposeT=.35; SFX.eshot(clamp(1-dist/25,.15,1));
 }
 function updateEnemy(e,dt){
@@ -561,8 +578,10 @@ function explode(x,z){
   const d=hyp(P.x-x,P.z-z); if(d<R)hurt(25+45*(1-d/R));
 }
 function updateGrenades(dt){
+  P.gThreat=false; P.gRem=9;
   for(let k=grenades.length-1;k>=0;k--){
     const g=grenades[k]; g.t+=dt; const u=Math.min(1,g.t/g.T);
+    if(g.own==='e'&&hyp(g.tx-P.x,g.tz-P.z)<3.7){P.gThreat=true; P.gRem=Math.min(P.gRem,g.T-g.t);}
     g.m.position.set(g.sx+(g.tx-g.sx)*u,.4+2.6*Math.sin(Math.PI*u),g.sz+(g.tz-g.sz)*u); g.m.rotation.x+=dt*8;
     if(g.ring)g.ring.material.opacity=.4+.3*Math.sin(g.t*14);
     if(u>=1){explode(g.tx,g.tz);scene.remove(g.m);if(g.ring)scene.remove(g.ring);grenades.splice(k,1);}
@@ -576,12 +595,12 @@ function updateCamera(dt){
   let fov;
   if(P.sh&&(state==='play'||state==='pause')){
     const cx=Math.cos(P.yaw),cz=Math.sin(P.yaw);
-    tp.set(P.x-cx*2.3+P.sOff.x,1.75,P.z-cz*2.3+P.sOff.z);
-    tl.set(P.x+P.sOff.x+cx*14,1.0+Math.tan(P.aimY)*14,P.z+P.sOff.z+cz*14); fov=52;
+    tp.set(P.x-cx*SH.back+P.sOff.x,SH.h,P.z-cz*SH.back+P.sOff.z);
+    tl.set(P.x+P.sOff.x+cx*14,1.0+Math.tan(P.aimY)*14,P.z+P.sOff.z+cz*14); fov=SH.fov;
   }else{
     const lx=P.x+2+ISO.x,lz=P.z+ISO.z; tl.set(lx,0,lz); tp.set(lx-ISO.x*7.8,13.5,lz-ISO.z*7.8); fov=40;
   }
-  const k=1-Math.exp(-9*dt);
+  const k=1-Math.exp(-(P.sh?24:12)*dt);   // entrar al hombro es casi instantáneo (~0.12 s)
   camPos.lerp(tp,k); camLook.lerp(tl,k); fovNow+=(fov-fovNow)*k;
   if(Math.abs(camera.fov-fovNow)>.01){camera.fov=fovNow;camera.updateProjectionMatrix();}
   shake=Math.max(0,shake-dt*2.5);
@@ -598,9 +617,10 @@ function updateHud(dt){
   $('stm').style.width=P.stam+'%'; $('stm').style.background=P.exh?'#e04a3a':'#6ab0d1'; $('hp').style.width=P.hp+'%'; $('hp').style.background=P.hp>50?'#8fd16a':P.hp>25?'#e0c040':'#e04a3a';
   const W=WD[P.wp],S=P.w[P.wp];
   setT('wpn',W.n); setT('ammo',P.reloading>0?'RECARGANDO':S.mag+' / '+S.res); setT('gren','GRANADAS ×'+P.gren);
-  setT('stance',P.vault?'SALTO':P.slideT>0?'DERRAPE':P.sprint?'SPRINT':P.rollT>0?'VOLTERETA':P.cover?(P.lean>.3?'ASOMADO':'EN COBERTURA'):P.sh?'AL HOMBRO':P.stance==='prone'?'REPTANDO':P.stance==='crouch'?'AGACHADO':'DE PIE');
+  setT('stance',P.vault?'SALTO':P.slideT>0?'DERRAPE':P.sprint?'SPRINT':P.rollT>0?'VOLTERETA':P.cover?(P.lean>.3?'ASOMADO':'EN COBERTURA'):P.auto?(P.exposeT>0?'ASOMADO':'EN COBERTURA'):P.sh?'AL HOMBRO':P.stance==='prone'?'REPTANDO':P.stance==='crouch'?'AGACHADO':'DE PIE');
   setT('foe','ENEMIGOS '+(ENEMY_DEFS.length-stats.kills)); setT('obj','META '+Math.max(0,Math.round(106-P.x))+' m');
   $('xh').style.display=(P.sh&&state==='play')?'block':'none';
+  const gw=$('gw'); if(P.gThreat&&state==='play'&&P.rollT<=0){const kk=inp.pad?'R1':'SHIFT'; gw.style.display='block'; setT('gw',P.gRem<.7?'¡'+kk+' YA!':'⚠ GRANADA · sal del círculo o '+kk+' (voltereta)'); gw.style.fontSize=P.gRem<.7?'30px':'18px';} else gw.style.display='none';
   $('pad').style.display=(!inp.pad&&!kbUsed)?'block':'none';
   if(msgT>0){msgT-=dt; if(msgT<=0)$('msg').textContent='';}
   hurtFl=Math.max(0,hurtFl-dt*2.2); $('hurt').style.opacity=hurtFl;
