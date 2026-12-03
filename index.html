@@ -332,7 +332,8 @@ function readInput(){
   const kx=(k('KeyD')?1:0)-(k('KeyA')?1:0),ky=(k('KeyS')?1:0)-(k('KeyW')?1:0); if(kx||ky){i.mx=kx;i.my=ky;}
   const kax=(k('ArrowRight')?1:0)-(k('ArrowLeft')?1:0),kay=(k('ArrowDown')?1:0)-(k('ArrowUp')?1:0); if(kax||kay){i.ax=kax;i.ay=kay;mouse.moved=false;}
   if(mouse.moved&&!(i.ax||i.ay))i.mouseAim=true;
-  i.fire=i.fire||mouse.down||k('Space'); i.fireEdge=i.fireEdge||mouse.clickEdge||ke('Space');
+  i.fire=i.fire||mouse.down; i.fireEdge=i.fireEdge||mouse.clickEdge;
+  i.roll=i.roll||ke('Space');   // Espacio = dash (voltereta con invulnerabilidad), incluso quieto
   i.reload=i.reload||ke('KeyR'); i.melee=i.melee||ke('KeyF'); i.l1=i.l1||k('KeyC'); i.kSprint=k('ShiftLeft')||k('ShiftRight'); i.shoulder=i.shoulder||mouse.rdown;
   if(Math.abs(mouse.wheel)>=40){i.wpn=mouse.wheel>0?1:-1; mouse.wheel=0;}   // ruleta: arma siguiente/anterior
   i.gren=i.gren||ke('KeyG'); if(ke('KeyE'))i.wpn=1; if(ke('KeyQ'))i.wpn=-1; i.start=i.start||ke('Enter')||mouse.clickEdge;
@@ -789,7 +790,7 @@ function updateHud(dt){
 }
 
 /* ============ BUCLE ============ */
-const CONTROLS='STICK IZQ mover · STICK DER apuntar (en hombro: ↑↓ vertical, cabeza)\nR2 disparar · L2 hombro / cobertura (cámara al hombro der.; pasa sola al izq. si un muro tapa · L3 en hombro: cambiarlo a mano)\nR1 toque: voltereta (andando) · agacharse (quieto) · SALTAR (junto a trinchera baja)\nR1 mantener: agachado / reptar\nL3 sprint (toggle, con aliento) · R1 con sprint: DERRAPE\nL1 o □ recargar · R3 o ✕ cuerpo a cuerpo · ○ granada\n△ cambia arma · cruceta ↑ fusil  → escopeta  ← pistola\nStart: pausa\n\nEn cobertura, disparar te asoma: solo entonces te dañan.\nTeclado: WASD · ratón · clic dcho = L2 (el ratón mueve la mira) · Shift sprint (mantener, o V) · C = R1\nR recargar · F melee · G granada · ruleta o 1/2/3 arma · M música · Esc pausa · T reiniciar';
+const CONTROLS='STICK IZQ mover · STICK DER apuntar (en hombro: ↑↓ vertical, cabeza)\nR2 disparar · L2 hombro / cobertura (cámara al hombro der.; pasa sola al izq. si un muro tapa · L3 en hombro: cambiarlo a mano)\nR1 toque: voltereta (andando) · agacharse (quieto) · SALTAR (junto a trinchera baja)\nR1 mantener: agachado / reptar\nL3 sprint (toggle, con aliento) · R1 con sprint: DERRAPE\nL1 o □ recargar · R3 o ✕ cuerpo a cuerpo · ○ granada\n△ cambia arma · cruceta ↑ fusil  → escopeta  ← pistola\nStart: pausa\n\nEn cobertura, disparar te asoma: solo entonces te dañan.\nTeclado: WASD · ratón · clic dcho = L2 (el ratón mueve la mira) · Espacio dash · Shift sprint (mantener, o V) · C = R1\nR recargar · F melee · G granada · ruleta o 1/2/3 arma · M música · Esc pausa · T reiniciar';
 function titleScreen(){showCenter('<h1>TRINCHERA</h1><pre>'+CONTROLS+'</pre><div class="go">Pulsa ✕ (o A) para empezar</div>');}
 function pauseScreen(){showCenter('<h1>PAUSA</h1><pre>'+CONTROLS+'</pre><div class="go">Start / ✕: continuar · □ (o T): reiniciar nivel</div>');}
 let last=performance.now();
