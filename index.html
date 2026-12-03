@@ -51,7 +51,7 @@ canvas{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated;i
 <script src="three.min.js"></script>
 <script src="lib/GLTFLoader.js"></script>
 <script src="lib/SkeletonUtils.js"></script>
-<script src="levels/nivel1.js"></script>
+<script src="levels/nivel1.js?v=0.10"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -150,7 +150,7 @@ function figure(bodyC,headC,own,silh){
 /* ============ PERSONAJES ANIMADOS (Quaternius · Universal Animation Library, CC0) ============
    Un solo modelo (maniquí con rig) con 43 animaciones; se tiñe por bando. Si no carga, el juego usa las figuras de cajas. */
 const CHAR={ready:false,gltf:null,clips:{}};
-function loadChars(){return new Promise((res,rej)=>new THREE.GLTFLoader().load('assets/ual.glb',g=>{CHAR.gltf=g; for(const c of g.animations)CHAR.clips[c.name]=c; CHAR.ready=true; res();},undefined,rej));}
+function loadChars(){return new Promise((res,rej)=>new THREE.GLTFLoader().load('assets/ual.glb?v=1',g=>{CHAR.gltf=g; for(const c of g.animations)CHAR.clips[c.name]=c; CHAR.ready=true; res();},undefined,rej));}
 function makeChar(main,joint,silh){
   const root=THREE.SkeletonUtils.clone(CHAR.gltf.scene),mats=[],extra=[];
   root.traverse(o=>{if(!o.isMesh)return; o.frustumCulled=false;
@@ -208,11 +208,11 @@ function makeEnemy(t,x,z){
     sideT:0,sideDir:1,sideT2:0,sideDir2:1,sx:x,sz:z,stuckAcc:0,gcd:rnd(2,4),flash:0};
   enemies.push(e); return e;
 }
-function addPickup(t,x,z){
+function addPickup(t,x,z,id){
   const col={ammo:0xe0c040,health:0xff4d4d,gren:0x66dd66}[t];
   const m=new THREE.Mesh(new THREE.BoxGeometry(.6,.45,.6),basic(col)); m.position.set(x,.6,z); scene.add(m);
   const s=new THREE.Mesh(m.geometry,ghost(col,.7,false)); s.renderOrder=3; m.add(s);
-  pickups.push({t,x,z,m,ph:Math.random()*6});
+  pickups.push({t,x,z,m,id,ph:Math.random()*6});
 }
 
 function reset(){
@@ -224,11 +224,31 @@ function reset(){
   Object.assign(P,{cover:null,yaw:0,x:1,z:0,hp:100,fx:1,fz:0,stance:'stand',base:'stand',l1T:0,l1p:false,rollT:0,rollCd:0,exposeT:0,wp:0,reloading:0,cd:0,gren:3,meleeCd:0,gCd:0,flashT:0,sh:false,lean:0,aimY:0,vault:null,l2T:9,sc:1,stam:100,stamD:0,exh:false,sprint:false,slideT:0});
   P.w[0].mag=30;P.w[0].res=60;P.w[1].mag=6;P.w[1].res=8;P.w[2].mag=12;P.w[2].res=36;
   for(const d of LV.enemies)makeEnemy(d[0],d[1],d[2]);
-  for(const d of LV.pickups)addPickup(d[0],d[1],d[2]); hintI=0;
+  LV.pickups.forEach((d,n)=>addPickup(d[0],d[1],d[2],n)); hintI=0;
   tLevel=0; stats.kills=0; stats.shots=0;
   Object.assign(camCur,CAMS.iso); camPos.set(-1,13.5,7); camLook.set(4,0,-1);
 }
 const stats={kills:0,shots:0};
+/* ============ CHECKPOINTS (LV.checkpoints = lista de x) ============ */
+const CP={i:-1,snap:null};
+function checkCp(){
+  const cps=LV.checkpoints||[];
+  for(let k=cps.length-1;k>CP.i;k--)if(P.x>=cps[k]){
+    if(enemies.some(e=>e.hp>0&&e.state==='combat'&&hyp(e.x-P.x,e.z-P.z)<25))return;   // no se guarda en pleno tiroteo
+    CP.i=k; CP.snap={x:cps[k],hp:P.hp,gren:P.gren,wp:P.wp,w:P.w.map(a=>({mag:a.mag,res:a.res})),dead:enemies.map(e=>e.hp<=0),pk:pickups.map(p=>p.id),t:tLevel};
+    say('CHECKPOINT',1.8); SFX.pick(); return;
+  }
+}
+function restoreCp(){
+  const s=CP.snap; reset();
+  s.dead.forEach((d,n)=>{if(d){const e=enemies[n]; e.hp=0; e.dieT=0; scene.remove(e.m);}}); stats.kills=s.dead.filter(Boolean).length;
+  for(let k=pickups.length-1;k>=0;k--)if(!s.pk.includes(pickups[k].id)){scene.remove(pickups[k].m); pickups.splice(k,1);}
+  const base=[[30,60],[6,8],[12,36]]; P.w.forEach((a,n)=>{a.mag=Math.max(s.w[n].mag,base[n][0]); a.res=Math.max(s.w[n].res,base[n][1]);});
+  P.hp=Math.max(s.hp,70); P.gren=Math.max(s.gren,3); P.wp=s.wp; P.x=s.x; P.z=0; resolve(P,.45); tLevel=s.t;
+  while(hintI<LV.hints.length&&LV.hints[hintI][0]<=P.x)hintI++;
+  Object.assign(camCur,CAMS[camZone()]); camLook.set(P.x+camCur.ahead,camCur.ly,P.z); camPos.set(camLook.x-Math.cos(camCur.a)*camCur.back,camCur.h,camLook.z-Math.sin(camCur.a)*camCur.back);
+  pm.position.set(P.x,0,P.z); say('DESDE EL CHECKPOINT',2);
+}
 
 /* ============ GEOMETRÍA ============ */
 function resolve(o,r,skip){
@@ -333,7 +353,7 @@ addEventListener('mouseup',e=>{if(e.button===0)mouse.down=false; if(e.button===2
 addEventListener('contextmenu',e=>e.preventDefault());
 mouse.wheel=0; addEventListener('wheel',e=>{mouse.wheel+=e.deltaY; kbUsed=true;},{passive:true});
 addEventListener('pointerdown',()=>ac());
-const prevB=new Array(17).fill(false);
+const prevB=new Array(17).fill(false); let shiftP=false,shiftAt=0,shiftPulse=0;
 function readInput(){
   const i={sprint:false,roll:false,wsel:-1,pause:false,restart:false,mx:0,my:0,ax:0,ay:0,fire:false,fireEdge:false,reload:false,melee:false,l1:false,shoulder:false,gren:false,grenHeld:false,grenRel:false,wpn:0,start:false,mouseAim:false,pad:false};
   const pads=navigator.getGamepads?navigator.getGamepads():[]; let gp=null;
@@ -354,7 +374,10 @@ function readInput(){
   if(mouse.moved&&!(i.ax||i.ay))i.mouseAim=true;
   i.fire=i.fire||mouse.down; i.fireEdge=i.fireEdge||mouse.clickEdge;
   i.roll=i.roll||ke('Space');   // Espacio = dash (voltereta con invulnerabilidad), incluso quieto
-  i.reload=i.reload||ke('KeyR'); i.melee=i.melee||ke('KeyF'); i.l1=i.l1||k('KeyC'); i.kSprint=k('ShiftLeft')||k('ShiftRight'); i.shoulder=i.shoulder||mouse.rdown;
+  i.reload=i.reload||ke('KeyR'); i.melee=i.melee||ke('KeyF'); i.l1=i.l1||k('KeyC'); i.shoulder=i.shoulder||mouse.rdown;
+  // Mayús: toque corto = R1 (igual que C: voltereta/salto/derrape/cancelar granada) · mantener >0.2 s = sprint
+  {const shn=k('ShiftLeft')||k('ShiftRight'),tn=performance.now(); if(shn&&!shiftP)shiftAt=tn; i.kSprint=shn&&tn-shiftAt>200; if(!shn&&shiftP&&tn-shiftAt<=200)shiftPulse=2; shiftP=shn;
+   if(shiftPulse>0){if(shiftPulse===2)i.l1=true; shiftPulse--;}}
   if(Math.abs(mouse.wheel)>=40){i.wpn=mouse.wheel>0?1:-1; mouse.wheel=0;}   // ruleta: arma siguiente/anterior
   i.grenHeld=i.grenHeld||k('KeyG'); i.grenRel=i.grenRel||!!kUp.KeyG; if(ke('KeyE'))i.wpn=1; if(ke('KeyQ'))i.wpn=-1; i.start=i.start||ke('Enter')||mouse.clickEdge;
   i.sprint=i.sprint||ke('KeyV'); if(ke('Digit1'))i.wsel=0; if(ke('Digit2'))i.wsel=1; if(ke('Digit3'))i.wsel=2; i.pause=i.pause||ke('Escape')||ke('KeyP'); i.restart=i.restart||ke('KeyT');
@@ -383,17 +406,19 @@ const CAMS={
   iso:    {a:Math.atan2(-.94,.35),h:13.5,back:7.8,fov:40,ahead:2,ly:0},
   alta:   {a:Math.atan2(-.99,.12),h:16,back:6,fov:40,ahead:2.5,ly:0},
   // lateral = 2D: cámara a la altura de los ojos, muy lejos y con teleobjetivo (sin profundidad visible); lane = semiancho del pasillo (z)
-  lateral:{a:Math.atan2(-1,0),h:1.7,back:30,fov:20,ahead:1.5,ly:.9,cut:true,lane:1.2}
+  lateral:{a:Math.atan2(-1,0),h:1.7,back:30,fov:20,ahead:1.5,ly:.9,cut:true,lane:0}
 };
 const camCur=Object.assign({},CAMS.iso);
 const lead={x:0,z:0};
 let cutOn=false; const GCLIP=new THREE.Plane(new THREE.Vector3(0,0,-1),2.2); renderer.localClippingEnabled=true;   // suelo recortado en z>2.2 en vista lateral
-const camZone=()=>{let n='iso'; for(const z of LV.cam)if(P.x>=z[0])n=z[1]; return n;};
+const camZoneAt=x=>{let n='iso'; for(const z of LV.cam)if(x>=z[0])n=z[1]; return n;};
+const camZone=()=>camZoneAt(P.x);
+const laneAt=x=>{const l=CAMS[camZoneAt(x)].lane; return l==null?null:0;};   // tramo 2D: todos en la misma línea (z=0), sin profundidad
 function camF(){return P.sh?{x:Math.cos(P.yaw),z:Math.sin(P.yaw)}:ISO;}
 function hurt(d){
   if(P.rollT>0||P.vault||P.hp<=0||state!=='play')return;
   P.hp-=d; hurtFl=1; shake=Math.max(shake,.25); SFX.hurt();
-  if(P.hp<=0){P.hp=0; state='dead'; SFX.die(); showCenter('<h1>HAS CAÍDO</h1><pre>Enemigos abatidos: '+stats.kills+' / '+LV.enemies.length+'</pre><div class="go">Pulsa ✕ (o A) para reintentar</div>');}
+  if(P.hp<=0){P.hp=0; state='dead'; SFX.die(); showCenter('<h1>HAS CAÍDO</h1><pre>Enemigos abatidos: '+stats.kills+' / '+LV.enemies.length+'</pre><div class="go">'+(CP.snap?'Pulsa ✕ (o A) para seguir desde el checkpoint<br><small>□ (o T): reiniciar el nivel entero</small>':'Pulsa ✕ (o A) para reintentar')+'</div>');}
 }
 function tryCover(){
   let best=null,bd=1.15;
@@ -402,10 +427,32 @@ function tryCover(){
   const nx=(P.x-best.cx)/best.d,nz=(P.z-best.cz)/best.d;
   P.cover={nx,nz,box:best.b,low:best.b.low};
   P.x=best.cx+nx*.55; P.z=best.cz+nz*.55;
-  if(best.b.low)P.yaw=Math.atan2(-nz,-nx);              // baja: miras por encima
-  else{let tx=-nz,tz=nx; if(tx*P.fx+tz*P.fz<0){tx=-tx;tz=-tz;} P.yaw=Math.atan2(tz,tx);} // alta: miras a lo largo del muro
+  const into=-nx*P.fx-nz*P.fz;   // >0: el láser apunta hacia el muro / por encima de él
+  if(best.b.low){if(into<.2)P.yaw=Math.atan2(-nz,-nx);}              // baja: se conserva tu puntería si miras por encima; si no, miras por encima
+  else if(into>.3){let tx=-nz,tz=nx; if(tx*P.fx+tz*P.fz<0){tx=-tx;tz=-tz;} P.yaw=Math.atan2(tz,tx);} // alta: si apuntabas al muro, a lo largo de él; si no, se conserva
   say('COBERTURA',.8);
 }
+// metros que recorre el láser desde el arma hasta muro/enemigo (16 máx.)
+function laserLen(dx,dz){const lx0=P.x+dx*.8,lz0=P.z+dz*.8; let L=16;
+  for(const b of tall){const t=segBox(lx0,lz0,lx0+dx*16,lz0+dz*16,b,0); if(t>=0)L=Math.min(L,t*16);}
+  for(const e of enemies){if(e.hp<=0)continue; const ex=e.x-lx0,ez=e.z-lz0,sp=ex*dx+ez*dz; if(sp>0&&sp<L&&Math.abs(ex*dz-ez*dx)<hitR(e))L=sp;}
+  return L+.8;}
+// cambio de cobertura: R1 + stick hacia otra pared/muro cercano con vista libre → te lanzas hasta él
+function coverHop(ux,uz){
+  const big=b=>b.hw>40||b.hd>8; let src=P.cover?P.cover.box:null;
+  if(!src)for(const b of tall){if(big(b))continue; const cx=clamp(P.x,b.x0,b.x1),cz=clamp(P.z,b.z0,b.z1); if(hyp(P.x-cx,P.z-cz)<1.25){src=b;break;}}
+  if(!src||big(src))return null;
+  let best=null,bs=-9;
+  for(const b of boxes){if(b===src||big(b))continue;
+    const cx=clamp(P.x,b.x0,b.x1),cz=clamp(P.z,b.z0,b.z1),dx=cx-P.x,dz=cz-P.z,d=hyp(dx,dz); if(d<1.8||d>9)continue;
+    const c=(dx*ux+dz*uz)/d; if(c<.8)continue;
+    let blocked=false; for(const q of boxes)if(q!==b&&q!==src&&segBox(P.x,P.z,cx,cz,q,.3)>=0){blocked=true;break;} if(blocked)continue;
+    const sc=c-d*.05; if(sc>bs){bs=sc;best={cx,cz,d};}}
+  if(!best)return null;
+  const nx=(P.x-best.cx)/best.d,nz=(P.z-best.cz)/best.d,x=best.cx+nx*.6,z=clamp(best.cz+nz*.6,-7.1,7.1);
+  return {x,z,d:hyp(x-P.x,z-P.z)};
+}
+function startHop(h){P.vault={sx:P.x,sz:P.z,tx:h.x,tz:h.z,t:0,T:clamp(h.d/13,.25,.5),h:.35,hop:true}; P.cover=null; SFX.roll(); say('CAMBIO DE COBERTURA',.6);}
 function nearLow(r){let best=null,bd=r;for(const b of low){const cx=clamp(P.x,b.x0,b.x1),cz=clamp(P.z,b.z0,b.z1),d=hyp(P.x-cx,P.z-cz);if(d<bd){bd=d;best=b;}}return best;}
 // muro bajo a menos de r Y delante de ti (a ≤60° de hacia donde apuntas): solo entonces R1 salta; si pasas de largo o miras a otro lado, no
 function facingLow(r){
@@ -422,7 +469,8 @@ function startVault(b){
   P.vault={sx:P.x,sz:P.z,tx,tz,t:0,T:.55,box:b}; P.cover=null; SFX.roll(); say('SALTO',.5);
 }
 const pHitR=()=>P.cover&&P.lean>.3?.34:hitR(P);
-const SH={lat:1.15,back:2.5,h:2.2,fov:55};                // cámara al hombro (referencia Holstin): desvío lateral, distancia, altura, fov
+const SH={lat:1.0,back:1.8,h:2.0,fov:52};                // cámara al hombro (referencia Holstin); se funde hacia SHW[arma]: el fusil va más cerca
+const SHW=[{lat:1.0,back:1.8,h:2.0,fov:52},{lat:1.15,back:2.5,h:2.2,fov:55},{lat:1.15,back:2.5,h:2.2,fov:55}];                // cámara al hombro (referencia Holstin): desvío lateral, distancia, altura, fov
 const TUNE={yawRate:2.0,pitchRate:1.1,aimCurve:1.8,eDmg:5}; // puntería con stick (curva >1 = más fino en poco recorrido) y daño de bala enemiga
 // Hombro de la cámara: derecho por defecto; pasa al izquierdo si el muro lo tapa. side=+1 derecho, -1 izquierdo.
 function shScore(side){ // metros de vista libre hacia delante desde esa cámara (0 = cámara dentro/tras un muro)
@@ -441,27 +489,34 @@ function pickSide(dt,force){
 function updatePlayer(dt){
   const i=inp,W=WD[P.wp],S=P.w[P.wp],zn=CAMS[camZone()];
   P.cd=Math.max(0,P.cd-dt); P.rollCd=Math.max(0,P.rollCd-dt); P.meleeCd=Math.max(0,P.meleeCd-dt); P.gCd=Math.max(0,P.gCd-dt); P.exposeT=Math.max(0,P.exposeT-dt); P.flashT=Math.max(0,P.flashT-dt);
+  {const t=SHW[P.wp],kk=Math.min(1,dt*10); for(const q in t)SH[q]+=(t[q]-SH[q])*kk;}
   const wasSh=P.sh; P.sh=!!i.shoulder; P.l2T+=dt;
   if(P.sh&&!wasSh){
     P.l2T=0;
     if(!P.vault){P.yaw=Math.atan2(P.fz,P.fx); tryCover();}
     P.shSide=1; P.shMan=false; pickSide(0,true); P.shK=P.shSide;
+    {const y0=P.yaw,L=clamp(laserLen(Math.cos(y0),Math.sin(y0)),5,16),tx=P.x+Math.cos(y0)*L,tz=P.z+Math.sin(y0)*L;   // la cámara va desplazada al hombro: se gira para que la mira caiga donde apuntaba el láser
+     for(let n=0;n<3;n++){const o=SH.lat*P.shSide; P.yaw=Math.atan2(tz-(P.z+Math.cos(P.yaw)*o),tx-(P.x-Math.sin(P.yaw)*o));}
+     if(Math.abs(Math.atan2(Math.sin(P.yaw-y0),Math.cos(P.yaw-y0)))>.3)P.yaw=y0;}
     P.aimLatch=hyp(i.ax,i.ay)>.25; P.aimY=0;   // si ya llevas el stick derecho inclinado, se ignora hasta soltarlo (evita girar/mirar al cielo al entrar)
   }
   if(P.vault){
     const v=P.vault; v.t+=dt; const u=Math.min(1,v.t/v.T),ang=Math.atan2(v.tz-v.sz,v.tx-v.sx);
     P.x=v.sx+(v.tx-v.sx)*u; P.z=v.sz+(v.tz-v.sz)*u; P.fx=Math.cos(ang); P.fz=Math.sin(ang); P.yaw=ang;
-    pm.position.set(P.x,Math.sin(Math.PI*u)*1.1,P.z); pm.rotation.y=Math.atan2(P.fx,P.fz); pm.rotation.z=pm.userData.ch?0:Math.sin(Math.PI*u)*.5; pm.scale.y=1; P.sc=1;
+    pm.position.set(P.x,Math.sin(Math.PI*u)*(v.h||1.1),P.z); pm.rotation.y=Math.atan2(P.fx,P.fz); pm.rotation.z=pm.userData.ch?0:Math.sin(Math.PI*u)*.5; pm.scale.y=1; P.sc=1;
     laser.visible=dot.visible=false;
-    if(u>=1){P.vault=null;P.x=v.tx;P.z=v.tz;resolve(P,.45);pm.position.y=0;pm.rotation.z=0;}
+    if(u>=1){P.vault=null;P.x=v.tx;P.z=v.tz;resolve(P,.45);pm.position.y=0;pm.rotation.z=0; if(v.hop&&P.sh)tryCover();}
     return;
   }
   if(!P.sh)P.cover=null;
   const f=camF(),rx=-f.z,rz=f.x,mag=Math.min(1,hyp(i.mx,i.my));
   let mvx=0,mvz=0;
-  if(mag>.12){const wx=rx*i.mx+f.x*(-i.my),wz=rz*i.mx+f.z*(-i.my),l=hyp(wx,wz)||1; mvx=wx/l*mag; mvz=wz/l*mag;}
+  let ux=0,uz=0;
+  if(mag>.12){const wx=rx*i.mx+f.x*(-i.my),wz=rz*i.mx+f.z*(-i.my),l=hyp(wx,wz)||1; mvx=wx/l*mag; mvz=wz/l*mag; ux=wx/l; uz=wz/l;}
+  const lane=zn.lane!=null;
+  if(lane&&!P.sh){mvx=Math.abs(mvx)>.15?Math.sign(mvx)*mag:0; mvz=0;}   // tramo 2D: solo izquierda/derecha
   if(P.cover){const c=P.cover,dn=mvx*c.nx+mvz*c.nz; mvx-=dn*c.nx; mvz-=dn*c.nz;}
-  P.moving=mag>.25;
+  P.moving=lane&&!P.sh?Math.abs(mvx)>.25:mag>.25;
   if(i.sprint)P.sprint=P.sprint?false:(!P.exh&&P.stam>15);
   if(i.kSprint&&!P.exh&&P.stam>15)P.sprint=true;   // teclado: Shift mantenido = sprint (las condiciones de abajo lo cortan si no te mueves, apuntas, etc.)
   if(!i.kSprint&&P.kSprintP)P.sprint=false;
@@ -469,14 +524,21 @@ function updatePlayer(dt){
   if(!P.moving||P.sh||P.cover||P.base!=='stand'||(i.l1&&P.l1T>.25)||P.rollT>0||P.slideT>0)P.sprint=false;
   if(P.sprint){P.stam-=30*dt;P.stamD=.9;if(P.stam<=0){P.stam=0;P.sprint=false;P.exh=true;say('SIN ALIENTO',1);}}
   else{P.stamD-=dt;if(P.stamD<=0)P.stam=Math.min(100,P.stam+22*dt);if(P.exh&&P.stam>30)P.exh=false;}
+  // granada: R1 (o C / Mayús) con el botón de granada pulsado = cancelar
+  if(!i.grenHeld&&!i.grenRel)P.gCancel=false;
+  if(P.l1Eat){if(i.l1)i.l1=false; else P.l1Eat=false;}
+  if(i.grenHeld&&i.l1&&!P.l1p&&!P.gCancel&&P.gren>0){P.gCancel=true;P.l1Eat=true;i.l1=false;say('GRANADA CANCELADA',.8);}
+  const doSlide=()=>{P.slideT=.6;P.sdx=mvx/(mag||1);P.sdz=mvz/(mag||1);P.sprint=false;P.cover=null;SFX.roll();};
   // L1: toque = voltereta (en movimiento) o agacharse (quieto); mantener = agachado / reptar
   if(i.l1&&!P.l1p)P.l1T=0;
   if(i.l1)P.l1T+=dt;
   if(!i.l1&&P.l1p&&P.l1T<=.25){const vb=P.rollT<=0?facingLow(1.3):null; if(vb){P.l1p=i.l1;startVault(vb);return;}
-    if(P.sprint&&P.moving&&P.slideT<=0&&P.rollT<=0){P.slideT=.6;P.sdx=mvx/(mag||1);P.sdz=mvz/(mag||1);P.sprint=false;P.cover=null;SFX.roll();}
+    const hop=(P.moving&&P.rollT<=0&&P.slideT<=0&&!lane)?coverHop(ux,uz):null; if(hop){P.l1p=i.l1;startHop(hop);return;}
+    if(P.sprint&&P.moving&&P.slideT<=0&&P.rollT<=0)doSlide();
     else if((P.moving||P.gThreat)&&P.rollCd<=0&&P.rollT<=0){P.rollT=.42;P.rollCd=.9;P.rdx=P.moving?mvx/(mag||1):P.fx;P.rdz=P.moving?mvz/(mag||1):P.fz;P.cover=null;SFX.roll();}   // con granada encima, R1 rueda aunque estés quieto
     else if(!P.moving)P.base=P.base==='crouch'?'stand':'crouch';}
-  if(i.roll&&P.rollCd<=0&&P.rollT<=0){const dx=P.moving?mvx/(mag||1):P.fx,dz=P.moving?mvz/(mag||1):P.fz; P.rollT=.42;P.rollCd=.9;P.rdx=dx;P.rdz=dz;P.cover=null;P.base='stand';SFX.roll();}
+  if(i.roll&&P.sprint&&P.moving&&P.slideT<=0&&P.rollT<=0)doSlide();
+  else if(i.roll&&P.rollCd<=0&&P.rollT<=0&&P.slideT<=0){const dx=P.moving?mvx/(mag||1):P.fx,dz=P.moving?mvz/(mag||1):P.fz; P.rollT=.42;P.rollCd=.9;P.rdx=dx;P.rdz=dz;P.cover=null;P.base='stand';SFX.roll();}
   P.l1p=i.l1;
   P.stance=(i.l1&&P.l1T>.25)?(P.moving?'prone':'crouch'):P.base;
   if(P.cover)P.stance=(P.cover.low&&P.exposeT<=0)?'crouch':'stand';
@@ -508,7 +570,7 @@ function updatePlayer(dt){
     const nx=P.fx+(wx/l-P.fx)*k,nz=P.fz+(wz/l-P.fz)*k,nl=hyp(nx,nz);
     if(nl<.2){P.fx=wx/l;P.fz=wz/l;}else{P.fx=nx/nl;P.fz=nz/nl;}
   }else if(P.moving){P.fx=mvx/(mag||1);P.fz=mvz/(mag||1);}
-  if(zn.lane&&!P.sh){if(Math.abs(P.fx)>.25)P.face=P.fx>0?1:-1; P.fx=P.face||1; P.fz=0;}   // tramo 2D: se apunta solo a izquierda/derecha
+  if(lane&&!P.sh){if(Math.abs(P.fx)>.25)P.face=P.fx>0?1:-1; P.fx=P.face||1; P.fz=0;}   // tramo 2D: se apunta solo a izquierda/derecha
   // movimiento
   let vx,vz;
   if(P.rollT>0){P.rollT-=dt; vx=P.rdx*10;vz=P.rdz*10;}
@@ -518,7 +580,7 @@ function updatePlayer(dt){
   if(P.moving&&P.rollT<=0&&P.slideT<=0){stepAcc+=hyp(vx,vz)*dt; if(stepAcc>1.7){stepAcc=0; SFX.step(P.stance==='stand'?(P.sprint?1.6:1):.5);}}
   if(P.cover){const b=P.cover.box,qx=clamp(P.x,b.x0,b.x1),qz=clamp(P.z,b.z0,b.z1),d=hyp(P.x-qx,P.z-qz);
     if(d>1.35||d<1e-3)P.cover=null; else{P.cover.nx=(P.x-qx)/d;P.cover.nz=(P.z-qz)/d;P.x=qx+P.cover.nx*.55;P.z=qz+P.cover.nz*.55;}}
-  if(zn.lane&&Math.abs(P.z)>zn.lane)P.z-=Math.sign(P.z)*Math.min(Math.abs(P.z)-zn.lane,9*dt);   // te guía al carril sin saltos
+  if(lane&&Math.abs(P.z)>zn.lane)P.z-=Math.sign(P.z)*Math.min(Math.abs(P.z)-zn.lane,9*dt);   // te guía al carril sin saltos
   P.z=clamp(P.z,-7.1,7.1);
   // cambiar arma
   if((i.wpn||i.wsel>=0)&&P.rollT<=0){const nw=i.wsel>=0?i.wsel:(P.wp+(i.wpn>0?1:-1)+WD.length)%WD.length; if(nw!==P.wp){P.wp=nw; P.reloading=0; P.cd=.3; SFX.click(); say(WD[P.wp].n,1);}}
@@ -545,7 +607,7 @@ function updatePlayer(dt){
     for(const e of enemies)if(e.hp>0){const dx=e.x-P.x,dz=e.z-P.z,d=hyp(dx,dz); if(d<1.9&&(dx*P.fx+dz*P.fz)/(d||1)>.3)damageEnemy(e,34);}
   }
   // granada: mantén ○ / G para ver el arco y dónde cae (stick der. o ratón = distancia); suelta para lanzar
-  const gwant=(i.grenHeld||i.grenRel)&&P.gCd<=0&&P.gren>0&&P.rollT<=0&&!P.vault;
+  const gwant=(i.grenHeld||i.grenRel)&&!P.gCancel&&P.gCd<=0&&P.gren>0&&P.rollT<=0&&!P.vault;
   if(gwant){
     const sm=hyp(i.ax,i.ay),dist=P.sh?12:i.mouseAim?clamp(P.aimDist||9,3,13):sm>.3?clamp(4+sm*9,4,13):9;
     let tx=P.x+P.fx*dist,tz=P.z+P.fz*dist;
@@ -592,8 +654,10 @@ function animPlayer(dt){
   const sp=charSpeed(ch,P.x,P.z,dt),mv=sp>.7&&P.moving;
   let lo='Pistol_Idle_Loop',up=null,o={};
   if(P.hp<=0||state==='dead'){lo='Death01'; o={once:true,fade:.1};}
-  else if(P.vault)lo='Jump_Loop';
-  else if(P.rollT>0||P.slideT>0){lo='Roll'; o={ts:1.2,once:true,fade:.08};}
+  else if(P.vault&&!P.vault.hop)lo='Jump_Loop';
+  else if(P.vault&&P.vault.hop){lo='Roll'; o={ts:1.6,once:true,fade:.06};}
+  else if(P.slideT>0){lo='Crouch_Idle_Loop'; up='Pistol_Aim_Neutral'; o={fade:.08};}
+  else if(P.rollT>0){lo='Roll'; o={ts:1.2,once:true,fade:.08};}
   else if(P.sprint&&mv){lo='Sprint_Loop'; o={ts:clamp(sp/7.5,.7,1.4)};}
   else{
     // torso: pose de apuntar siempre que te muevas; disparo, puñetazo y recarga lo sustituyen un momento
@@ -606,6 +670,8 @@ function animPlayer(dt){
   }
   o.restartU=P.shootNew; P.shootNew=false; P.shootAnim=Math.max(0,P.shootAnim-dt); P.meleeAnim=Math.max(0,P.meleeAnim-dt);
   play(ch,lo,up,o); ch.mixer.update(dt);
+  // derrape: el cuerpo se echa hacia atrás sobre el suelo (no hay clip de slide en el pack: pose agachada + inclinación)
+  const tl=P.slideT>0?-.95:0; ch.tl=(ch.tl||0)+(tl-(ch.tl||0))*Math.min(1,dt*16); ch.root.rotation.x=ch.tl; ch.root.position.set(0,-ch.tl*.1,ch.tl*.35);
 }
 
 /* ============ ENEMIGOS ============ */
@@ -684,6 +750,7 @@ function updateEnemy(e,dt){
     }else{e.stance='stand'; e.spot=null; moveEnemy(e,P.x,P.z,3.4,dt);}
   }
   for(const o of enemies)if(o!==e&&o.hp>0){const ex=e.x-o.x,ez=e.z-o.z,d=hyp(ex,ez); if(d<.9&&d>1e-4){e.x+=ex/d*.5*dt*3;e.z+=ez/d*.5*dt*3;}}
+  {const ln=laneAt(e.x); if(ln!=null)e.z=ln;}
   e.m.position.set(e.x,0,e.z); e.m.rotation.y=Math.atan2(e.fx,e.fz);
   e.m.scale.y=e.ch?1:(e.stance==='crouch'?.62:1);
   if(e.ch)animEnemy(e,dt);
@@ -817,14 +884,17 @@ function updateHud(dt){
 }
 
 /* ============ BUCLE ============ */
-const CONTROLS='STICK IZQ mover · STICK DER apuntar (en hombro: ↑↓ vertical, cabeza)\nR2 disparar · L2 hombro / cobertura (cámara al hombro der.; pasa sola al izq. si un muro tapa · L3 en hombro: cambiarlo a mano)\nR1 toque: voltereta (andando) · agacharse (quieto) · SALTAR (junto a trinchera baja)\nR1 mantener: agachado / reptar\nL3 sprint (toggle, con aliento) · R1 con sprint: DERRAPE\nL1 o □ recargar · R3 o ✕ cuerpo a cuerpo · ○ granada (mantener: arco y distancia; soltar: lanzar)\n△ cambia arma · cruceta ↑ fusil  → escopeta  ← pistola\nStart: pausa\n\nEn cobertura, disparar te asoma: solo entonces te dañan.\nTeclado: WASD · ratón · clic dcho = L2 (el ratón mueve la mira) · Espacio dash · Shift sprint (mantener, o V) · C = R1\nR recargar · F melee · G granada (mantener = arco, soltar = lanzar) · ruleta o 1/2/3 arma · M música · Esc pausa · T reiniciar';
-function titleScreen(){showCenter('<h1>TRINCHERA</h1><pre>'+CONTROLS+'</pre><div class="go">Pulsa ✕ (o A) para empezar</div>');}
+const VER='0.10 · 4-dic';
+const CONTROLS='STICK IZQ mover · STICK DER apuntar (en hombro: ↑↓ vertical, cabeza)\nR2 disparar · L2 hombro / cobertura (cámara al hombro der.; pasa sola al izq. si un muro tapa · L3 en hombro: cambiarlo a mano)\nR1 toque: voltereta (andando) · agacharse (quieto) · SALTAR (junto a trinchera baja) · en cobertura + stick hacia otra pared: CAMBIAR DE COBERTURA\nR1 mantener: agachado / reptar\nL3 sprint (toggle, con aliento) · R1 con sprint: DERRAPE\nL1 o □ recargar · R3 o ✕ cuerpo a cuerpo · ○ granada (mantener: arco y distancia; soltar: lanzar; R1 mientras mantienes: cancelar)\n△ cambia arma · cruceta ↑ fusil  → escopeta  ← pistola\nStart: pausa\n\nEn cobertura, disparar te asoma: solo entonces te dañan.\nTeclado: WASD · ratón · clic dcho = L2 (el ratón mueve la mira) · Espacio dash (con sprint: derrape) · Mayús: toque = R1 (como C), mantener = sprint (o V) · C = R1\nR recargar · F melee · G granada (mantener = arco, soltar = lanzar) · ruleta o 1/2/3 arma · M música · Esc pausa · T reiniciar';
+function titleScreen(){showCenter('<h1>TRINCHERA</h1><pre>'+CONTROLS+'</pre><div class="go">Pulsa ✕ (o A) para empezar</div><small style="opacity:.5">v'+VER+'</small>');}
 function pauseScreen(){showCenter('<h1>PAUSA</h1><pre>'+CONTROLS+'</pre><div class="go">Start / ✕: continuar · □ (o T): reiniciar nivel</div>');}
 let last=performance.now();
 function step(dt){
   inp=readInput(); const was=state;
   if(was==='title'||was==='dead'||was==='win'){
-    if(inp.start){reset(); hideCenter(); state='play'; inp.melee=inp.fireEdge=false;}
+    if(inp.start||(was==='dead'&&inp.restart)){
+      if(was==='dead'&&CP.snap&&!inp.restart)restoreCp(); else{CP.i=-1;CP.snap=null; reset();}
+      hideCenter(); state='play'; inp.melee=inp.fireEdge=false;}
     for(const e of enemies)if(state==='dead')updateEnemy(e,0);
   }
   if(was==='pause'){
@@ -835,7 +905,7 @@ function step(dt){
   if(was==='play'&&inp.pause){state='pause'; pauseScreen();}
   if(state==='play'){
     tLevel+=dt;
-    updatePlayer(dt);
+    updatePlayer(dt); checkCp();
     while(hintI<LV.hints.length&&P.x>=LV.hints[hintI][0]){say(LV.hints[hintI][1],4); hintI++;}
     for(const e of enemies)updateEnemy(e,dt);
     updateBullets(dt); updateGrenades(dt);
@@ -850,6 +920,7 @@ function step(dt){
 }
 function loop(now){requestAnimationFrame(loop); const dt=Math.min(.05,(now-last)/1000); last=now; step(dt); renderer.render(scene,camera);}
 loadLevel(LEVELS[(+new URLSearchParams(location.search).get('n')||1)-1]||LEVELS[0]); reset(); titleScreen(); pm.position.set(P.x,0,P.z);
+if(location.protocol.startsWith('http'))setInterval(()=>{if(state==='play')return; fetch(location.pathname+'?_='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VER='([^']+)'/); if(m&&m[1]!==VER)location.reload();}).catch(()=>{});},45000);   // versión nueva publicada: se recarga sola (en título, pausa o muerte)
 loadChars().then(()=>{attachPlayerChar(); if(state==='title')reset();}).catch(err=>console.warn('Modelo no cargado, se usan cajas:',err)); requestAnimationFrame(loop);
 window.G={P,enemies,bullets,stats,bullet,get state(){return state;},set state(v){state=v;},boxes,scene,camera,reset,inp:()=>inp};
 </script>
