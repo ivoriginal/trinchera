@@ -3,10 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#0b0d0b"><link rel="manifest" href="manifest.webmanifest?v=0.13"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="icon" href="assets/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#0b0d0b"><link rel="manifest" href="manifest.webmanifest?v=0.14"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="icon" href="assets/icon-192.png">
 <title>Trinchera — prototipo táctico</title>
 <style>
 html,body{margin:0;height:100%;background:#0b0d0b;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font-family:ui-monospace,Menlo,Consolas,monospace;color:#dfe8cf}
+*{outline:none;-webkit-tap-highlight-color:transparent}
 canvas{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated;image-rendering:crisp-edges;background:#44503f}
 #hud{position:fixed;z-index:2;inset:0;pointer-events:none;padding:max(10px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) max(10px,env(safe-area-inset-bottom)) max(14px,env(safe-area-inset-left));font-size:12px;text-shadow:1px 1px 0 #000;letter-spacing:.5px}
 #tl{position:absolute;left:max(14px,env(safe-area-inset-left));top:max(10px,env(safe-area-inset-top))}
@@ -78,7 +79,7 @@ body.touch #bl{bottom:auto;top:64px}
 <script src="three.min.js"></script>
 <script src="lib/GLTFLoader.js"></script>
 <script src="lib/SkeletonUtils.js"></script>
-<script src="levels/nivel1.js?v=0.13"></script>
+<script src="levels/nivel1.js?v=0.14"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -126,7 +127,7 @@ function resize(){
 }
 addEventListener('resize',resize); resize();
 {const de=document.documentElement,rq=de.requestFullscreen||de.webkitRequestFullscreen,b=document.getElementById('fs');
- if(rq&&(document.fullscreenEnabled||document.webkitFullscreenEnabled)){b.style.display='block';b.onclick=()=>{try{(document.fullscreenElement||document.webkitFullscreenElement)?(document.exitFullscreen||document.webkitExitFullscreen).call(document):rq.call(de);}catch(e){}};}}
+ if(rq&&(document.fullscreenEnabled||document.webkitFullscreenEnabled)&&!/; wv\)/.test(navigator.userAgent)){b.style.display='block';b.onclick=()=>{try{(document.fullscreenElement||document.webkitFullscreenElement)?(document.exitFullscreen||document.webkitExitFullscreen).call(document):rq.call(de);}catch(e){}};}}
 
 /* ============ NIVEL: se carga desde levels/*.js (datos) ============ */
 const boxes=[],tall=[],low=[],lvObjs=[],ceils=[];
@@ -379,13 +380,15 @@ const kUp={};
 addEventListener('keyup',e=>{keys[e.code]=false; kUp[e.code]=true;});
 // El ratón queda capturado (y oculto) mientras juegas: se suelta solo con Esc (= pausa). Cursor virtual para apuntar en vista isométrica.
 const vc={x:innerWidth/2,y:innerHeight/2}; let lockedOnce=false;
+const fromTouch=e=>!!(e.sourceCapabilities&&e.sourceCapabilities.firesTouchEvents);   // los toques generan eventos de ratón falsos: se ignoran
 addEventListener('mousemove',e=>{
+  if(fromTouch(e))return;
   if(document.pointerLockElement){if(!P.sh){vc.x=clamp(vc.x+(e.movementX||0),0,innerWidth); vc.y=clamp(vc.y+(e.movementY||0),0,innerHeight);}}
   else{vc.x=e.clientX; vc.y=e.clientY;}
   mouse.x=vc.x/innerWidth*2-1; mouse.y=-(vc.y/innerHeight*2-1); mouse.moved=true; kbUsed=true; mouse.dx+=e.movementX||0; mouse.dy+=e.movementY||0;});
 function lockMouse(){try{if(!document.pointerLockElement&&!TC.on&&renderer.domElement.requestPointerLock){const r=renderer.domElement.requestPointerLock(); if(r&&r.catch)r.catch(()=>{});}}catch(err){}}
-addEventListener('mousedown',e=>{ac(); kbUsed=true; lockMouse(); if(e.button===0){mouse.down=true;mouse.clickEdge=true;} if(e.button===2)mouse.rdown=true;});
-addEventListener('mouseup',e=>{if(e.button===0)mouse.down=false; if(e.button===2)mouse.rdown=false;});
+addEventListener('mousedown',e=>{if(fromTouch(e))return; ac(); kbUsed=true; lockMouse(); if(e.button===0){mouse.down=true;mouse.clickEdge=true;} if(e.button===2)mouse.rdown=true;});
+addEventListener('mouseup',e=>{if(fromTouch(e))return; if(e.button===0)mouse.down=false; if(e.button===2)mouse.rdown=false;});
 document.addEventListener('pointerlockchange',()=>{if(document.pointerLockElement)lockedOnce=true; else if(lockedOnce&&state==='play'){state='pause'; pauseScreen();}});   // Esc suelta el ratón y pausa
 addEventListener('contextmenu',e=>e.preventDefault());
 mouse.wheel=0; addEventListener('wheel',e=>{mouse.wheel+=e.deltaY; kbUsed=true;},{passive:true});
@@ -425,6 +428,7 @@ function readInput(){
     [i.mx,i.my]=dz(gp.axes[0]||0,gp.axes[1]||0); [i.ax,i.ay]=dz(gp.axes[2]||0,gp.axes[3]||0);
     const cur=[]; for(let n=0;n<17;n++){const x=gp.buttons[n]; cur[n]=!!x&&(x.pressed||x.value>.5);}
     const edge=n=>cur[n]&&!prevB[n];
+    if(cur.some(Boolean)||hyp(i.mx,i.my)>0||hyp(i.ax,i.ay)>0){kbUsed=false; mouse.moved=false;}   // usar el mando oculta el cursor del ratón
     i.fire=cur[7]; i.fireEdge=edge(7); i.reload=edge(4)||edge(2); i.sprint=edge(10); i.melee=edge(11)||edge(0); i.l1=cur[5]; i.shoulder=cur[6]; i.grenHeld=cur[1]; i.grenRel=!cur[1]&&prevB[1];
     i.wpn=edge(3)?1:0; i.wsel=edge(12)?0:edge(15)?1:edge(14)?2:-1; i.start=edge(0)||edge(9); i.pause=edge(9); i.restart=edge(2);
     for(let n=0;n<17;n++)prevB[n]=cur[n];
@@ -585,8 +589,11 @@ function updatePlayer(dt){
   if(mag>.12){const wx=rx*i.mx+f.x*(-i.my),wz=rz*i.mx+f.z*(-i.my),l=hyp(wx,wz)||1; mvx=wx/l*mag; mvz=wz/l*mag; ux=wx/l; uz=wz/l;}
   const lane=zn.lane!=null;
   if(lane&&!P.sh){mvx=Math.abs(mvx)>.15?Math.sign(mvx)*mag:0; mvz=0;}   // tramo 2D: solo izquierda/derecha
+  // granada en mano (○/G pulsado): el pulgar derecho está ocupado con el botón, así que el stick IZQUIERDO apunta (dirección y distancia) y no te mueves
+  const gAim=!!(i.grenHeld&&!i.mouseAim&&P.gCd<=0&&P.gren>0&&!P.gCancel&&P.rollT<=0&&P.slideT<=0&&!P.vault&&!P.sh&&mag>.25&&!lane);
+  if(gAim){mvx=0;mvz=0;}
   if(P.cover){const c=P.cover,dn=mvx*c.nx+mvz*c.nz; mvx-=dn*c.nx; mvz-=dn*c.nz;}
-  P.moving=lane&&!P.sh?Math.abs(mvx)>.25:mag>.25;
+  P.moving=gAim?false:lane&&!P.sh?Math.abs(mvx)>.25:mag>.25;
   if(i.sprint)P.sprint=P.sprint?false:(!P.exh&&P.stam>15);
   if(i.kSprint&&!P.exh&&P.stam>15)P.sprint=true;   // teclado: Shift mantenido = sprint (las condiciones de abajo lo cortan si no te mueves, apuntas, etc.)
   if(!i.kSprint&&P.kSprintP)P.sprint=false;
@@ -679,12 +686,14 @@ function updatePlayer(dt){
   // granada: mantén ○ / G para ver el arco y dónde cae (stick der. o ratón = distancia); suelta para lanzar
   const gwant=(i.grenHeld||i.grenRel)&&!P.gCancel&&P.gCd<=0&&P.gren>0&&P.rollT<=0&&!P.vault;
   if(gwant){
-    const sm=hyp(i.ax,i.ay),dist=P.sh?12:i.mouseAim?clamp(P.aimDist||9,3,13):sm>.3?clamp(4+sm*9,4,13):9;
+    const sm=hyp(i.ax,i.ay); let dist=P.sh?12:i.mouseAim?clamp(P.aimDist||9,3,13):sm>.3?clamp(4+sm*9,4,13):9;
+    if(gAim){P.fx=ux;P.fz=uz; dist=clamp(4+mag*9,4,13);}
+    if(i.grenHeld)P.gLast=dist; else if(P.gLast)dist=P.gLast;   // al soltar (el stick ya vuelve al centro) se usa la última distancia apuntada
     let tx=P.x+P.fx*dist,tz=P.z+P.fz*dist;
     for(const b of tall){const t=segBox(P.x,P.z,tx,tz,b,.3); if(t>=0){tx=P.x+(tx-P.x)*Math.max(0,t-.05);tz=P.z+(tz-P.z)*Math.max(0,t-.05);}}
-    if(i.grenRel){P.gren--; P.gCd=.8; throwGrenade(P.x,P.z,tx,tz,'p'); showArc(false);}
+    if(i.grenRel){P.gren--; P.gCd=.8; P.gLast=null; throwGrenade(P.x,P.z,tx,tz,'p'); showArc(false);}
     else showArc(true,P.x,P.z,tx,tz);
-  }else showArc(false);
+  }else{showArc(false); if(!i.grenHeld&&!i.grenRel)P.gLast=null;}
   // recoger
   for(let k=pickups.length-1;k>=0;k--){const p=pickups[k];
     if(hyp(p.x-P.x,p.z-P.z)<1.1){
@@ -959,13 +968,13 @@ function updateHud(dt){
 }
 
 /* ============ BUCLE ============ */
-const VER='0.13 · 4-dic';
+const VER='0.14 · 4-dic';
 /* Analítica sin cookies (GoatCounter): crea tu sitio en goatcounter.com y pon aquí el código (p.ej. 'trinchera'). Vacío = no se envía nada. */
 const GC='';
 if(GC&&location.protocol.startsWith('http')&&!/^(localhost|127\.)/.test(location.hostname)){const sc=document.createElement('script'); sc.async=true; sc.src='https://gc.zgo.at/count.js'; sc.dataset.goatcounter='https://'+GC+'.goatcounter.com/count'; document.head.appendChild(sc);}
 const track=n=>{try{if(GC&&window.goatcounter&&goatcounter.count)goatcounter.count({path:n,title:n,event:true});}catch(e){}};
-const CONTROLS='STICK IZQ mover · STICK DER apuntar (en hombro: ↑↓ vertical, cabeza)\nR2 disparar · L2 hombro / cobertura (cámara al hombro der.; pasa sola al izq. si un muro tapa · L3 en hombro: cambiarlo a mano)\nR1 toque: voltereta (andando) · agacharse (quieto) · SALTAR (junto a trinchera baja) · en cobertura + stick hacia otra pared: CAMBIAR DE COBERTURA\nR1 mantener: agachado / reptar\nL3 sprint (toggle, con aliento) · R1 con sprint: DERRAPE\nL1 o □ recargar · R3 o ✕ cuerpo a cuerpo · ○ granada (mantener: arco y distancia; soltar: lanzar; R1 mientras mantienes: cancelar)\n△ cambia arma · cruceta ↑ fusil  → escopeta  ← pistola\nStart: pausa\n\nEn cobertura, disparar te asoma: solo entonces te dañan.\nTeclado: WASD · ratón · clic dcho = L2 (el ratón mueve la mira) · Espacio dash (con sprint: derrape) · Mayús: toque = R1 (como C), mantener = sprint (o V) · C = R1\nR recargar · F melee · G granada (mantener = arco, soltar = lanzar) · ruleta o 1/2/3 arma · M música · Esc pausa · T reiniciar';
-const TOUCHTXT='STICK IZQ mover · STICK DER apuntar (aro rojo exterior = disparar)\nHOMBRO (mantener): cámara al hombro / cobertura\nROLL: voltereta · agacharse · saltar · cambiar de cobertura (mantener: agachado)\nSPRINT: alternar · GRANADA: mantén = arco, suelta = lanzar (ROLL mientras: cancelar)\nRECARGA · CAC (cuerpo a cuerpo) · ARMA (cambiar) · FUEGO si prefieres botón\n\nEn cobertura, disparar te asoma: solo entonces te dañan.';
+const CONTROLS='STICK IZQ mover · STICK DER apuntar (en hombro: ↑↓ vertical, cabeza)\nR2 disparar · L2 hombro / cobertura (cámara al hombro der.; pasa sola al izq. si un muro tapa · L3 en hombro: cambiarlo a mano)\nR1 toque: voltereta (andando) · agacharse (quieto) · SALTAR (junto a trinchera baja) · en cobertura + stick hacia otra pared: CAMBIAR DE COBERTURA\nR1 mantener: agachado / reptar\nL3 sprint (toggle, con aliento) · R1 con sprint: DERRAPE\nL1 o □ recargar · R3 o ✕ cuerpo a cuerpo · ○ granada (mantener: arco; STICK IZQ apunta y da la distancia; soltar: lanzar; R1 mientras mantienes: cancelar)\n△ cambia arma · cruceta ↑ fusil  → escopeta  ← pistola\nStart: pausa\n\nEn cobertura, disparar te asoma: solo entonces te dañan.\nTeclado: WASD · ratón · clic dcho = L2 (el ratón mueve la mira) · Espacio dash (con sprint: derrape) · Mayús: toque = R1 (como C), mantener = sprint (o V) · C = R1\nR recargar · F melee · G granada (mantener = arco, soltar = lanzar) · ruleta o 1/2/3 arma · M música · Esc pausa · T reiniciar';
+const TOUCHTXT='STICK IZQ mover · STICK DER apuntar (aro rojo exterior = disparar)\nHOMBRO (mantener): cámara al hombro / cobertura\nROLL: voltereta · agacharse · saltar · cambiar de cobertura (mantener: agachado)\nSPRINT: alternar · GRANADA: mantén = arco (stick izq. apunta), suelta = lanzar (ROLL mientras: cancelar)\nRECARGA · CAC (cuerpo a cuerpo) · ARMA (cambiar) · FUEGO si prefieres botón\n\nEn cobertura, disparar te asoma: solo entonces te dañan.';
 function titleScreen(){showCenter('<h1>TRINCHERA</h1><pre>'+(TC.on?TOUCHTXT:CONTROLS)+'</pre><div class="go">'+(TC.on?'Toca para empezar':'Pulsa ✕ (o A) para empezar')+'</div><small style="opacity:.5">v'+VER+'</small>');}
 function pauseScreen(){showCenter('<h1>PAUSA</h1><pre>'+(TC.on?TOUCHTXT:CONTROLS)+'</pre>'+(TC.on?'<div class="go">Toca para continuar</div><button class="tbtn" data-act="restart">↻ REINICIAR NIVEL</button>':'<div class="go">Start / ✕: continuar · □ (o T): reiniciar nivel</div>'));}
 let last=performance.now();
