@@ -398,7 +398,7 @@ const TC={on:false,seen:false,forced:/[?&]touch=1/.test(location.search),coarse:
 const tcEl=document.getElementById('tc');
 function tcStickVal(el,t){const r=el.getBoundingClientRect(),R=r.width/2; let x=(t.clientX-r.left-R)/R,y=(t.clientY-r.top-R)/R; const m=hyp(x,y); if(m>1){x/=m;y/=m;} const kn=el.lastElementChild; kn.style.transform='translate('+x*R*.62+'px,'+y*R*.62+'px)'; return {x,y};}
 function tcSet(on){TC.on=on; tcEl.classList.toggle('on',on); document.body.classList.toggle('touch',on);
-  if(!on){TC.held={};TC.ts={};TC.L={x:0,y:0};TC.R={x:0,y:0};} if(state==='title')titleScreen(); else if(state==='pause')pauseScreen();}
+  if(!on){TC.l2On=false; TC.held={};TC.ts={};TC.L={x:0,y:0};TC.R={x:0,y:0};} if(state==='title')titleScreen(); else if(state==='pause')pauseScreen();}
 const tcClosest=(el,q)=>el&&el.closest?el.closest(q):null;
 document.addEventListener('touchstart',e=>{
   TC.seen=true; let used=false;
@@ -406,7 +406,9 @@ document.addEventListener('touchstart',e=>{
     const a=tcClosest(t.target,'[data-act]'); if(a){TC.edge[a.dataset.act]=true; used=true; continue;}
     if(tcClosest(t.target,'#center')){TC.edge.start=true; used=true; continue;}
     const c=tcClosest(t.target,'[data-t]'); if(!c||!TC.on)continue; used=true;
-    const k=c.dataset.t; TC.ts[t.identifier]={k,el:c};
+    const k=c.dataset.t;
+    if(k==='l2'){TC.l2On=!TC.l2On; c.classList.toggle('act',TC.l2On); continue;}   // HOMBRO es un interruptor en táctil: así no ocupa un dedo
+    TC.ts[t.identifier]={k,el:c};
     if(k==='L'||k==='R')TC[k]=tcStickVal(c,t); else{TC.held[k]=true; TC.edge[k]=true; c.classList.add('act');}
   }
   if(used)e.preventDefault();
@@ -438,7 +440,7 @@ function readInput(){
     const H=TC.held,E=TC.edge,l=stickDz(TC.L.x,TC.L.y),r=stickDz(TC.R.x,TC.R.y); i.touch=true;
     i.mx=l[0]; i.my=l[1]; i.ax=r[0]; i.ay=r[1];
     i.fire=!!(H.fire||hyp(TC.R.x,TC.R.y)>.62); i.fireEdge=i.fire;   // aro exterior del stick derecho = disparar (los semiautomáticos repiten al ritmo del arma)
-    i.shoulder=!!H.l2; i.l1=!!H.roll; i.grenHeld=!!H.gren; i.grenRel=TC.rel; i.reload=!!E.reload; i.melee=!!E.melee; i.wpn=E.wpn?1:0; i.sprint=!!E.sprint;
+    i.shoulder=!!TC.l2On; i.l1=!!H.roll; i.grenHeld=!!H.gren; i.grenRel=TC.rel; i.reload=!!E.reload; i.melee=!!E.melee; i.wpn=E.wpn?1:0; i.sprint=!!E.sprint;
     i.pause=!!E.pause; i.restart=!!E.restart; i.start=!!E.start;
   }else if(TC.edge.start)i.start=true;
   TC.edge={}; TC.rel=false;
@@ -974,7 +976,7 @@ const GC='';
 if(GC&&location.protocol.startsWith('http')&&!/^(localhost|127\.)/.test(location.hostname)){const sc=document.createElement('script'); sc.async=true; sc.src='https://gc.zgo.at/count.js'; sc.dataset.goatcounter='https://'+GC+'.goatcounter.com/count'; document.head.appendChild(sc);}
 const track=n=>{try{if(GC&&window.goatcounter&&goatcounter.count)goatcounter.count({path:n,title:n,event:true});}catch(e){}};
 const CONTROLS='STICK IZQ mover · STICK DER apuntar (en hombro: ↑↓ vertical, cabeza)\nR2 disparar · L2 hombro / cobertura (cámara al hombro der.; pasa sola al izq. si un muro tapa · L3 en hombro: cambiarlo a mano)\nR1 toque: voltereta (andando) · agacharse (quieto) · SALTAR (junto a trinchera baja) · en cobertura + stick hacia otra pared: CAMBIAR DE COBERTURA\nR1 mantener: agachado / reptar\nL3 sprint (toggle, con aliento) · R1 con sprint: DERRAPE\nL1 o □ recargar · R3 o ✕ cuerpo a cuerpo · ○ granada (mantener: arco; STICK IZQ apunta y da la distancia; soltar: lanzar; R1 mientras mantienes: cancelar)\n△ cambia arma · cruceta ↑ fusil  → escopeta  ← pistola\nStart: pausa\n\nEn cobertura, disparar te asoma: solo entonces te dañan.\nTeclado: WASD · ratón · clic dcho = L2 (el ratón mueve la mira) · Espacio dash (con sprint: derrape) · Mayús: toque = R1 (como C), mantener = sprint (o V) · C = R1\nR recargar · F melee · G granada (mantener = arco, soltar = lanzar) · ruleta o 1/2/3 arma · M música · Esc pausa · T reiniciar';
-const TOUCHTXT='STICK IZQ mover · STICK DER apuntar (aro rojo exterior = disparar)\nHOMBRO (mantener): cámara al hombro / cobertura\nROLL: voltereta · agacharse · saltar · cambiar de cobertura (mantener: agachado)\nSPRINT: alternar · GRANADA: mantén = arco (stick izq. apunta), suelta = lanzar (ROLL mientras: cancelar)\nRECARGA · CAC (cuerpo a cuerpo) · ARMA (cambiar) · FUEGO si prefieres botón\n\nEn cobertura, disparar te asoma: solo entonces te dañan.';
+const TOUCHTXT='STICK IZQ mover · STICK DER apuntar (aro rojo exterior = disparar)\nHOMBRO (toca: activar / desactivar): cámara al hombro / cobertura\nROLL: voltereta · agacharse · saltar · cambiar de cobertura (mantener: agachado)\nSPRINT: alternar · GRANADA: mantén = arco (stick izq. apunta), suelta = lanzar (ROLL mientras: cancelar)\nRECARGA · CAC (cuerpo a cuerpo) · ARMA (cambiar) · FUEGO si prefieres botón\n\nEn cobertura, disparar te asoma: solo entonces te dañan.';
 function titleScreen(){showCenter('<h1>TRINCHERA</h1><pre>'+(TC.on?TOUCHTXT:CONTROLS)+'</pre><div class="go">'+(TC.on?'Toca para empezar':'Pulsa ✕ (o A) para empezar')+'</div><small style="opacity:.5">v'+VER+'</small>');}
 function pauseScreen(){showCenter('<h1>PAUSA</h1><pre>'+(TC.on?TOUCHTXT:CONTROLS)+'</pre>'+(TC.on?'<div class="go">Toca para continuar</div><button class="tbtn" data-act="restart">↻ REINICIAR NIVEL</button>':'<div class="go">Start / ✕: continuar · □ (o T): reiniciar nivel</div>'));}
 let last=performance.now();
@@ -1001,7 +1003,7 @@ function step(dt){
   }
   for(let k=fxs.length-1;k>=0;k--){const f=fxs[k]; f.life-=dt; if(f.upd)f.upd(f,dt); if(f.life<=0){scene.remove(f.m);fxs.splice(k,1);}}
   for(const p of pickups){p.ph+=dt*3; p.m.position.y=.6+Math.sin(p.ph)*.12; p.m.rotation.y+=dt*1.5;}
-  if(state!=='play')laser.visible=dot.visible=false;
+  if(state!=='play'){laser.visible=dot.visible=false; if(TC.l2On){TC.l2On=false; document.querySelector('[data-t=l2]').classList.remove('act');}}
   if(state!=='pause')animPlayer(dt);
   if(AC&&AC.state==='running'){if(!MUS.master)musInit(); musUpdate(dt);}
   if(state==='play'&&P.hp>0&&P.hp<30){heartT-=dt; if(heartT<=0){SFX.heart(); heartT=.95;}}
