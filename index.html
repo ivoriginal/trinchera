@@ -78,7 +78,7 @@ body.touch #bl{bottom:auto;top:64px}
 <script src="three.min.js"></script>
 <script src="lib/GLTFLoader.js"></script>
 <script src="lib/SkeletonUtils.js"></script>
-<script src="levels/nivel1.js?v=0.11"></script>
+<script src="levels/nivel1.js?v=0.12"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -137,7 +137,7 @@ function addBox(x,z,w,d,h,isLow,col){
   m.position.set(x,h/2,z); scene.add(m); lvObjs.push(m); b.mesh=m; return b;
 }
 const gTex=noiseTex.clone(); gTex.needsUpdate=true;
-let ground=null,LV=null; const EXIT={x0:0,x1:0,z0:0,z1:0};
+let ground=null,ceilAll=null,LV=null; const EXIT={x0:0,x1:0,z0:0,z1:0};
 const exitM=new THREE.Mesh(new THREE.BoxGeometry(1,3,1),basic(0x55ff99,{transparent:true,opacity:.35})); scene.add(exitM);
 function loadLevel(L){
   for(const o of lvObjs)scene.remove(o); lvObjs.length=0; boxes.length=tall.length=low.length=ceils.length=0;
@@ -146,6 +146,10 @@ function loadLevel(L){
   gTex.repeat.set(gw/2,9);
   ground=new THREE.Mesh(new THREE.PlaneGeometry(gw,18,Math.round(gw/2),9),psx(new THREE.MeshLambertMaterial({color:0x6f6a52,map:gTex})));
   ground.rotation.x=-Math.PI/2; ground.position.set((L.length-4)/2,0,0); scene.add(ground);
+  // techo general: plano que mira hacia abajo (invisible desde arriba por culling); solo se muestra en la cámara al hombro, para no ver cielo
+  if(ceilAll)scene.remove(ceilAll);
+  ceilAll=new THREE.Mesh(new THREE.PlaneGeometry(gw,19.2),psx(new THREE.MeshLambertMaterial({color:0x6a6652,map:gTex,emissive:0x23221b})));
+  ceilAll.rotation.x=Math.PI/2; ceilAll.position.set((L.length-4)/2,3.03,0); ceilAll.visible=false; scene.add(ceilAll);
   for(const [k,x,z,w,d,o] of L.boxes){const isLow=k==='l',op=o||{};
     const b=addBox(x,z,w,d,op.h||(isLow?1.1:3),isLow,op.col||(isLow?(((x+z)|0)%2?0x8a7650:0x7a6a45):0x9a937c)); if(op.cutN)b.cutN=true;}
   for(const c of L.ceilings||[]){const m=new THREE.Mesh(new THREE.BoxGeometry(c.w,.4,c.d),mat(c.col||0x4d4b3c)); m.position.set(c.x,c.y,c.z); m.visible=false; scene.add(m); lvObjs.push(m); ceils.push(m);}
@@ -191,7 +195,7 @@ function makeChar(main,joint,silh){
   g.userData.ch=ch; g.userData.mats=mats; return ch;
 }
 // Dos capas: L = piernas/cadera/raíz, U = torso, brazos y cabeza (hijos de spine_01). Así se camina con las piernas y se apunta con los brazos.
-const ONCEU={Pistol_Shoot:1,Punch_Cross:1,Pistol_Reload:1};
+const ONCEU={Pistol_Shoot:1,Punch_Cross:1,Pistol_Reload:1,Hit_Chest:1,Hit_Head:1};
 CHAR.lc={}; CHAR.upper=new Set();
 function layerClip(name,part){
   const k=name+'|'+part; if(CHAR.lc[k])return CHAR.lc[k]; const c=CHAR.clips[name]; if(!c)return null;
@@ -483,8 +487,8 @@ const laneAt=x=>{const l=CAMS[camZoneAt(x)].lane; return l==null?null:0;};   // 
 function camF(){return P.sh?{x:Math.cos(P.yaw),z:Math.sin(P.yaw)}:ISO;}
 function hurt(d){
   if(P.rollT>0||P.vault||P.hp<=0||state!=='play')return;
-  P.hp-=d; hurtFl=1; shake=Math.max(shake,.25); SFX.hurt();
-  if(P.hp<=0){P.hp=0; state='dead'; SFX.die(); showCenter('<h1>HAS CAÍDO</h1><pre>Enemigos abatidos: '+stats.kills+' / '+LV.enemies.length+'</pre><div class="go">'+(TC.on?(CP.snap?'Toca para seguir desde el checkpoint<br><button class="tbtn" data-act="restart">↻ REINICIAR NIVEL</button>':'Toca para reintentar'):CP.snap?'Pulsa ✕ (o A) para seguir desde el checkpoint<br><small>□ (o T): reiniciar el nivel entero</small>':'Pulsa ✕ (o A) para reintentar')+'</div>');}
+  P.hp-=d; P.hitT=.34; P.hitNew=true; hurtFl=1; shake=Math.max(shake,.25); SFX.hurt();
+  if(P.hp<=0){P.hp=0; state='dead'; SFX.die(); track('muerte/x'+(Math.floor(P.x/20)*20)); showCenter('<h1>HAS CAÍDO</h1><pre>Enemigos abatidos: '+stats.kills+' / '+LV.enemies.length+'</pre><div class="go">'+(TC.on?(CP.snap?'Toca para seguir desde el checkpoint<br><button class="tbtn" data-act="restart">↻ REINICIAR NIVEL</button>':'Toca para reintentar'):CP.snap?'Pulsa ✕ (o A) para seguir desde el checkpoint<br><small>□ (o T): reiniciar el nivel entero</small>':'Pulsa ✕ (o A) para reintentar')+'</div>');}
 }
 function tryCover(){
   let best=null,bd=1.15;
@@ -692,7 +696,7 @@ function updatePlayer(dt){
   }
   // meta
   if(P.x>EXIT.x0&&P.x<EXIT.x1&&P.z>EXIT.z0&&P.z<EXIT.z1&&state==='play'){
-    state='win'; SFX.win();
+    state='win'; SFX.win(); track('victoria');
     showCenter('<h1>'+LV.name+' COMPLETADO</h1><pre>Tiempo: '+tLevel.toFixed(0)+' s\nEnemigos abatidos: '+stats.kills+' / '+LV.enemies.length+'\nDisparos: '+stats.shots+'\nMunición restante: '+P.w[0].mag+'+'+P.w[0].res+' fusil · '+P.w[1].mag+'+'+P.w[1].res+' escopeta · '+P.gren+' granadas</pre><div class="go">'+(TC.on?'Toca para repetir':'Pulsa ✕ (o A) para repetir')+'</div>');
   }
   // malla
@@ -727,14 +731,14 @@ function animPlayer(dt){
   else if(P.sprint&&mv){lo='Sprint_Loop'; o={ts:clamp(sp/7.5,.7,1.4)};}
   else{
     // torso: pose de apuntar siempre que te muevas; disparo, puñetazo y recarga lo sustituyen un momento
-    const aimU=P.meleeAnim>0?'Punch_Cross':P.reloading>0?'Pistol_Reload':P.shootAnim>0?'Pistol_Shoot':
+    const aimU=P.hitT>0?'Hit_Chest':P.meleeAnim>0?'Punch_Cross':P.reloading>0?'Pistol_Reload':P.shootAnim>0?'Pistol_Shoot':
       P.sh?(P.aimY>.2?'Pistol_Aim_Up':P.aimY<-.2?'Pistol_Aim_Down':'Pistol_Aim_Neutral'):'Pistol_Aim_Neutral';
     const special=aimU!=='Pistol_Aim_Neutral'||P.sh;
     if(P.stance!=='stand'){lo=mv?'Crouch_Fwd_Loop':'Crouch_Idle_Loop'; o={ts:mv?clamp(sp/2.4,.6,1.6):1}; up=(mv||special)?aimU:null;}
     else if(mv){lo=sp<3?'Walk_Loop':'Jog_Fwd_Loop'; o={ts:clamp(sp/(sp<3?1.7:4.2),.6,1.5)}; up=aimU;}
     else up=special?aimU:null;
   }
-  o.restartU=P.shootNew; P.shootNew=false; P.shootAnim=Math.max(0,P.shootAnim-dt); P.meleeAnim=Math.max(0,P.meleeAnim-dt);
+  o.restartU=P.shootNew||P.hitNew; P.shootNew=false; P.hitNew=false; P.hitT=Math.max(0,(P.hitT||0)-dt); P.shootAnim=Math.max(0,P.shootAnim-dt); P.meleeAnim=Math.max(0,P.meleeAnim-dt);
   play(ch,lo,up,o); ch.mixer.update(dt);
   // derrape: el cuerpo se echa hacia atrás sobre el suelo (no hay clip de slide en el pack: pose agachada + inclinación)
   const tl=P.slideT>0?-.95:0; ch.tl=(ch.tl||0)+(tl-(ch.tl||0))*Math.min(1,dt*16); ch.root.rotation.x=ch.tl; ch.root.position.set(0,-ch.tl*.1,ch.tl*.35);
@@ -745,7 +749,8 @@ function alertEnemy(e){
   if(e.state==='combat')return; e.state='combat'; e.coverT=0; SFX.alert();
   for(const o of enemies)if(o.hp>0&&o.state==='idle'&&hyp(o.x-e.x,o.z-e.z)<14){o.state='combat';o.coverT=0;}
 }
-function damageEnemy(e,d){
+function damageEnemy(e,d,head){
+  if(e.hp-d>0){e.hitT=CHAR.clips[head?'Hit_Head':'Hit_Chest']?CHAR.clips[head?'Hit_Head':'Hit_Chest'].duration:.4; e.hitHead=!!head; e.hitNew=true;}   // reacción al impacto (capa del torso)
   e.hp-=d; e.flash=.1; SFX.hit(); spark(e.x,e.z,1,0xff5050,3); alertEnemy(e);
   if(e.hp<=0){stats.kills++; SFX.kill(); if(e.ch)e.dieT=3.2; else scene.remove(e.m); spark(e.x,e.z,1,0x884444,8);}
 }
@@ -784,7 +789,8 @@ function animEnemy(e,dt){
     else if(e.stance==='crouch')lo='Crouch_Idle_Loop';
     else up=upper;
   }
-  o.restartU=!!shoot; play(ch,lo,up,o); ch.mixer.update(dt);
+  if(e.hitT>0){up=e.hitHead?'Hit_Head':'Hit_Chest'; e.hitT=Math.max(0,e.hitT-dt);}
+  o.restartU=!!shoot||!!e.hitNew; e.hitNew=false; play(ch,lo,up,o); ch.mixer.update(dt);
 }
 function updateEnemy(e,dt){
   if(e.hp<=0){if(e.ch&&e.dieT>0){e.dieT-=dt; play(e.ch,'Death01',null,{once:true,fade:.1}); e.ch.mixer.update(dt); if(e.dieT<=0)e.m.visible=false;} return;}
@@ -836,7 +842,7 @@ function updateBullets(dt){
           const ny=b.y+b.vy*dt,top=1.8*(e.stance==='crouch'?.62:1);
           if(ny>top+.1||ny<0)continue;
           if(e.stance!=='stand'&&e.exposeT<=0&&coverBetween(b.ox,b.oz,e)){spark(e.x,e.z,1.1,0xd8c080,3);}
-          else if(ny>top*.82){damageEnemy(e,b.dmg*2.5); spark(e.x,e.z,top,0xffe070,5); say('CABEZA',.5); SFX.headshot();}
+          else if(ny>top*.82){damageEnemy(e,b.dmg*2.5,true); spark(e.x,e.z,top,0xffe070,5); say('CABEZA',.5); SFX.headshot();}
           else damageEnemy(e,b.dmg);
           dead=true;break;
         }
@@ -891,6 +897,7 @@ function updateCamera(dt){
     for(const b of boxes)if((!b.low&&b.cz>6)||b.cutN)b.mesh.visible=!cutOn;
     for(const c of ceils)c.visible=cutOn;
     ground.material.clippingPlanes=cutOn?[GCLIP]:[];}
+  if(ceilAll)ceilAll.visible=!!P.sh&&(state==='play'||state==='pause');
   if(P.sh&&(state==='play'||state==='pause')){
     const cx=Math.cos(P.yaw),cz=Math.sin(P.yaw);
     tp.set(P.x-cx*SH.back+P.sOff.x,SH.h,P.z-cz*SH.back+P.sOff.z);
@@ -952,7 +959,11 @@ function updateHud(dt){
 }
 
 /* ============ BUCLE ============ */
-const VER='0.11 · 4-dic';
+const VER='0.12 · 4-dic';
+/* Analítica sin cookies (GoatCounter): crea tu sitio en goatcounter.com y pon aquí el código (p.ej. 'trinchera'). Vacío = no se envía nada. */
+const GC='';
+if(GC&&location.protocol.startsWith('http')&&!/^(localhost|127\.)/.test(location.hostname)){const sc=document.createElement('script'); sc.async=true; sc.src='https://gc.zgo.at/count.js'; sc.dataset.goatcounter='https://'+GC+'.goatcounter.com/count'; document.head.appendChild(sc);}
+const track=n=>{try{if(GC&&window.goatcounter&&goatcounter.count)goatcounter.count({path:n,title:n,event:true});}catch(e){}};
 const CONTROLS='STICK IZQ mover · STICK DER apuntar (en hombro: ↑↓ vertical, cabeza)\nR2 disparar · L2 hombro / cobertura (cámara al hombro der.; pasa sola al izq. si un muro tapa · L3 en hombro: cambiarlo a mano)\nR1 toque: voltereta (andando) · agacharse (quieto) · SALTAR (junto a trinchera baja) · en cobertura + stick hacia otra pared: CAMBIAR DE COBERTURA\nR1 mantener: agachado / reptar\nL3 sprint (toggle, con aliento) · R1 con sprint: DERRAPE\nL1 o □ recargar · R3 o ✕ cuerpo a cuerpo · ○ granada (mantener: arco y distancia; soltar: lanzar; R1 mientras mantienes: cancelar)\n△ cambia arma · cruceta ↑ fusil  → escopeta  ← pistola\nStart: pausa\n\nEn cobertura, disparar te asoma: solo entonces te dañan.\nTeclado: WASD · ratón · clic dcho = L2 (el ratón mueve la mira) · Espacio dash (con sprint: derrape) · Mayús: toque = R1 (como C), mantener = sprint (o V) · C = R1\nR recargar · F melee · G granada (mantener = arco, soltar = lanzar) · ruleta o 1/2/3 arma · M música · Esc pausa · T reiniciar';
 const TOUCHTXT='STICK IZQ mover · STICK DER apuntar (aro rojo exterior = disparar)\nHOMBRO (mantener): cámara al hombro / cobertura\nROLL: voltereta · agacharse · saltar · cambiar de cobertura (mantener: agachado)\nSPRINT: alternar · GRANADA: mantén = arco, suelta = lanzar (ROLL mientras: cancelar)\nRECARGA · CAC (cuerpo a cuerpo) · ARMA (cambiar) · FUEGO si prefieres botón\n\nEn cobertura, disparar te asoma: solo entonces te dañan.';
 function titleScreen(){showCenter('<h1>TRINCHERA</h1><pre>'+(TC.on?TOUCHTXT:CONTROLS)+'</pre><div class="go">'+(TC.on?'Toca para empezar':'Pulsa ✕ (o A) para empezar')+'</div><small style="opacity:.5">v'+VER+'</small>');}
@@ -963,7 +974,7 @@ function step(dt){
   if(was==='title'||was==='dead'||was==='win'){
     if(inp.start||(was==='dead'&&inp.restart)){
       if(was==='dead'&&CP.snap&&!inp.restart)restoreCp(); else{CP.i=-1;CP.snap=null; reset();}
-      hideCenter(); state='play'; inp.melee=inp.fireEdge=false;}
+      track(was==='dead'?'continuar':'inicio'); hideCenter(); state='play'; inp.melee=inp.fireEdge=false;}
     for(const e of enemies)if(state==='dead')updateEnemy(e,0);
   }
   if(was==='pause'){
@@ -989,7 +1000,10 @@ function step(dt){
 }
 function loop(now){requestAnimationFrame(loop); const dt=Math.min(.05,(now-last)/1000); last=now; step(dt); renderer.render(scene,camera);}
 loadLevel(LEVELS[(+new URLSearchParams(location.search).get('n')||1)-1]||LEVELS[0]); reset(); titleScreen(); pm.position.set(P.x,0,P.z);
-if(location.protocol.startsWith('http'))setInterval(()=>{if(state==='play')return; fetch(location.pathname+'?_='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VER='([^']+)'/); if(m&&m[1]!==VER)location.reload();}).catch(()=>{});},45000);   // versión nueva publicada: se recarga sola (en título, pausa o muerte)
+// versión nueva publicada: se comprueba al abrir y cada 45 s, y se recarga sola (solo en título, pausa o muerte; una vez por versión para evitar bucles)
+function checkVer(){if(!location.protocol.startsWith('http')||state==='play')return; fetch(location.pathname+'?_='+Date.now(),{cache:'no-store'}).then(r=>r.text()).then(t=>{const m=t.match(/const VER='([^']+)'/);
+  if(m&&m[1]!==VER&&sessionStorage.getItem('tr_reload')!==m[1]){sessionStorage.setItem('tr_reload',m[1]); location.reload();}}).catch(()=>{});}
+checkVer(); setInterval(checkVer,45000);
 loadChars().then(()=>{attachPlayerChar(); if(state==='title')reset();}).catch(err=>console.warn('Modelo no cargado, se usan cajas:',err)); requestAnimationFrame(loop);
 window.G={P,enemies,bullets,stats,bullet,get state(){return state;},set state(v){state=v;},boxes,scene,camera,reset,inp:()=>inp};
 </script>
