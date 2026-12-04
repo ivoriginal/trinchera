@@ -11,13 +11,13 @@
   name:'NIVEL 1', length:195,
   goal:{x0:184,x1:189,z0:-4.5,z1:4.5},
   checkpoints:[33,66,106,122,137.5,152.5],   // x donde se guarda la partida (si no hay enemigos en combate cerca)
-  cam:[[0,'iso'],[34,'alta'],[69.6,'lateral'],[105,'iso']],
-  music:[[0,0,92],[34,-2,100],[69.6,5,112],[105,-4,104],[150,-2,116]],
+  cam:[[0,'iso'],[34,'alta'],[73.5,'lateral'],[105,'iso']],
+  music:[[0,0,92],[34,-2,100],[73.5,5,112],[105,-4,104],[150,-2,116]],
   hints:[
     [3,'Avanza a la derecha · stick der. apunta · R2 dispara'],
     [14,'Muro bajo delante: R1 mirándolo = saltar · L2 pegado = cobertura'],
     [36,'Granaderos: si ves el círculo rojo, sal de él o rueda con R1'],
-    [70,'Pasillo: salta cada barrera con R1'],
+    [74,'Pasillo: salta cada barrera con R1'],
     [106,'Última zona: todo lo aprendido. Hay botiquines por el camino']
   ],
   boxes:[
