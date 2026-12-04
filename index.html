@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
-<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#0b0d0b"><link rel="manifest" href="manifest.webmanifest">
+<meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"><meta name="theme-color" content="#0b0d0b"><link rel="manifest" href="manifest.webmanifest?v=0.13"><link rel="apple-touch-icon" href="assets/apple-touch-icon.png"><link rel="icon" href="assets/icon-192.png">
 <title>Trinchera — prototipo táctico</title>
 <style>
 html,body{margin:0;height:100%;background:#0b0d0b;overflow:hidden;touch-action:none;-webkit-user-select:none;user-select:none;font-family:ui-monospace,Menlo,Consolas,monospace;color:#dfe8cf}
@@ -78,7 +78,7 @@ body.touch #bl{bottom:auto;top:64px}
 <script src="three.min.js"></script>
 <script src="lib/GLTFLoader.js"></script>
 <script src="lib/SkeletonUtils.js"></script>
-<script src="levels/nivel1.js?v=0.12"></script>
+<script src="levels/nivel1.js?v=0.13"></script>
 <script>
 "use strict";
 const $=id=>document.getElementById(id);
@@ -959,7 +959,7 @@ function updateHud(dt){
 }
 
 /* ============ BUCLE ============ */
-const VER='0.12 · 4-dic';
+const VER='0.13 · 4-dic';
 /* Analítica sin cookies (GoatCounter): crea tu sitio en goatcounter.com y pon aquí el código (p.ej. 'trinchera'). Vacío = no se envía nada. */
 const GC='';
 if(GC&&location.protocol.startsWith('http')&&!/^(localhost|127\.)/.test(location.hostname)){const sc=document.createElement('script'); sc.async=true; sc.src='https://gc.zgo.at/count.js'; sc.dataset.goatcounter='https://'+GC+'.goatcounter.com/count'; document.head.appendChild(sc);}
